@@ -2,9 +2,12 @@ import {
   type BaseNavigationPanelTreeNodeProps,
   NavigationPanelTreeContext,
 } from '@affine/core/desktop/components/navigation-panel';
+import { IconRenderer } from '@affine/component';
+import { ExplorerIconService } from '@affine/core/modules/explorer-icon/services/explorer-icon';
 import { WorkbenchLink } from '@affine/core/modules/workbench';
 import { extractEmojiIcon } from '@affine/core/utils';
 import { ArrowDownSmallIcon, MoreHorizontalIcon } from '@blocksuite/icons/rc';
+import { useLiveData, useService } from '@toeverything/infra';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
 import {
   type AriaAttributes,
@@ -51,6 +54,7 @@ export const NavigationPanelTreeNode = ({
   childrenPlaceholder,
   menuTarget,
   linkComponent: LinkComponent = WorkbenchLink,
+  explorerIconConfig,
   ...otherProps
 }: NavigationPanelTreeNodeProps) => {
   const context = useContext(NavigationPanelTreeContext);
@@ -59,6 +63,24 @@ export const NavigationPanelTreeNode = ({
   const clickForCollapse = !onClick && !to && !disabled;
   const [childCount, setChildCount] = useState(0);
   const menuHost = useMobileNavigationMenuHost();
+
+  // EclipSes: show the icon chosen for the folder, page, tag or collection
+  const explorerIconService = useService(ExplorerIconService);
+  const explorerIcon = useLiveData(
+    useMemo(
+      () =>
+        explorerIconConfig
+          ? explorerIconService.icon$(
+              explorerIconConfig.where,
+              explorerIconConfig.id
+            )
+          : null,
+      [explorerIconConfig, explorerIconService]
+    )
+  );
+  const customIcon = explorerIcon?.icon ? (
+    <IconRenderer data={explorerIcon.icon} />
+  ) : null;
 
   const { emoji, name } = useMemo(() => {
     if (!extractEmojiAsIcon || !rawName) {
@@ -141,11 +163,11 @@ export const NavigationPanelTreeNode = ({
             className={styles.iconContainer}
             data-testid="menu-trigger"
           >
-            {emoji ?? (Icon && <Icon collapsed={collapsed} />)}
+            {customIcon ?? emoji ?? (Icon && <Icon collapsed={collapsed} />)}
           </div>
         ) : (
           <div className={styles.iconContainer}>
-            {emoji ?? (Icon && <Icon collapsed={collapsed} />)}
+            {customIcon ?? emoji ?? (Icon && <Icon collapsed={collapsed} />)}
           </div>
         )}
 

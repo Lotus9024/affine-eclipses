@@ -99,6 +99,7 @@ export const NavigationPanelDocNode = ({
     <NavigationPanelTreeNode
       icon={Icon}
       name={entry.title}
+      explorerIconConfig={{ where: 'doc', id: docId }}
       extractEmojiAsIcon={enableEmojiIcon}
       collapsed={collapsed}
       setCollapsed={setCollapsed}

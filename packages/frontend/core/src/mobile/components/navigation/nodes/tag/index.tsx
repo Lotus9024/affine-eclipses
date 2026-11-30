@@ -94,6 +94,7 @@ export const NavigationPanelTagNode = ({
     <NavigationPanelTreeNode
       icon={Icon}
       name={tagName || t['Untitled']()}
+      explorerIconConfig={{ where: 'tag', id: tagId }}
       collapsed={collapsed}
       setCollapsed={setCollapsed}
       to={`/tag/${tagId}`}

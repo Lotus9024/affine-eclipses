@@ -447,6 +447,7 @@ const NavigationPanelFolderNodeFolder = ({
     <NavigationPanelTreeNode
       icon={NavigationPanelFolderIcon}
       name={name}
+      explorerIconConfig={node.id ? { where: 'folder', id: node.id } : null}
       extractEmojiAsIcon={enableEmojiIcon}
       collapsed={collapsed}
       setCollapsed={handleCollapsedChange}

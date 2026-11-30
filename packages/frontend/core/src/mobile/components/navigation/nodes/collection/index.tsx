@@ -101,6 +101,7 @@ export const NavigationPanelCollectionNode = ({
     <NavigationPanelTreeNode
       icon={CollectionIcon}
       name={name || t['Untitled']()}
+      explorerIconConfig={{ where: 'collection', id: collection.id }}
       collapsed={collapsed}
       setCollapsed={setCollapsed}
       to={`/collection/${collection.id}`}
