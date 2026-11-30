@@ -243,6 +243,9 @@ impl PlaygroundView {
             }
         }
         self.refresh_pdf_previews(&pdf_attachments);
+        if self.pdf_viewer.is_open() {
+            self.refresh_pdf_viewer_pages();
+        }
         // Fetches of blobs the page no longer references stop. An ordinary document
         // update never restarts a fetch that is already tracked.
         self.blob_fetches
@@ -421,6 +424,7 @@ impl PlaygroundView {
         // Commit any pending inline edit (table cell or Edgeless label) cleanly before switching modes.
         self.finish_inline_targets(InlineTargetEnd::CommitPreedit, Some(window), Some(cx));
         self.dismiss_all_database_authoring(None, cx);
+        self.pdf_viewer.close_modal(&mut self.images);
         if self.edgeless.authoring.editing_spatial_block().is_some() {
             self.edgeless_commit_inline_edit(window, cx);
         }

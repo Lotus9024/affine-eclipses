@@ -5,7 +5,7 @@
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet, VecDeque},
-    hash::{Hash, Hasher},
+    hash::Hash,
     sync::{Arc, OnceLock, RwLock},
 };
 
@@ -16,22 +16,23 @@ use crate::{
     PlaygroundView,
     block_flow::{
         CodePreviewKind, CodePreviewProvider, CodePreviewResult, CodePreviewSlot,
-        MathPreviewProvider, MathRenderResult, MathRenderSlot, PdfPageCount, PdfPageProvider,
-        PdfPreviewPage, bump_latex_formula_revision, bump_preview_revision, hsla_to_css_hex,
-        register_code_preview_provider, register_math_preview_provider, register_pdf_page_provider,
-        rgba_pixels_to_render_image,
+        MathPreviewProvider, MathRenderResult, MathRenderSlot, PdfAsyncPageResult, PdfPageCount,
+        PdfPageProvider, PdfPreviewPage, bump_latex_formula_revision, bump_preview_revision,
+        fast_pdf_content_hash, hsla_to_css_hex, register_code_preview_provider,
+        register_math_preview_provider, register_pdf_page_provider, rgba_pixels_to_render_image,
     },
     theme::PlaygroundTheme,
 };
 
 const MAX_MATH_CACHE_ENTRIES: usize = 1024;
-const MAX_PDF_CACHE_ENTRIES: usize = 64;
+const MAX_PDF_STAGED_BYTES: usize = 32 * 1024 * 1024;
 const MAX_CODE_PREVIEW_CACHE_ENTRIES: usize = 128;
 
 type MathKey = (String, bool, u32, String, u32);
 type PdfPageKey = (String, usize, u32);
 type CodePreviewKey = (CodePreviewKind, String, PlaygroundTheme, u32);
 type FifoCache<K, V> = (HashMap<K, V>, VecDeque<K>);
+type ByteBoundedCache<K, V> = (HashMap<K, (V, usize)>, VecDeque<K>, usize);
 
 #[wasm_bindgen]
 extern "C" {
@@ -136,13 +137,11 @@ pub(crate) fn sync_embed_shield(shielded: bool) {
 }
 
 fn resolve_pdf_key(cache_key: &str, bytes: &[u8]) -> String {
+    let hash = fast_pdf_content_hash(bytes);
     if !cache_key.is_empty() {
-        return cache_key.to_string();
+        return format!("{cache_key}:{}:{hash:016x}", bytes.len());
     }
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    bytes.len().hash(&mut h);
-    bytes.hash(&mut h);
-    format!("{:016x}", h.finish())
+    format!("{}:{hash:016x}", bytes.len())
 }
 
 fn fifo_insert<K: Clone + Eq + Hash, V>(
@@ -184,9 +183,9 @@ fn pdf_count_in_flight() -> &'static RwLock<HashSet<String>> {
     SET.get_or_init(|| RwLock::new(HashSet::new()))
 }
 
-fn pdf_pages() -> &'static RwLock<FifoCache<PdfPageKey, PdfPreviewPage>> {
-    static CACHE: OnceLock<RwLock<FifoCache<PdfPageKey, PdfPreviewPage>>> = OnceLock::new();
-    CACHE.get_or_init(|| RwLock::new((HashMap::new(), VecDeque::new())))
+fn pdf_pages() -> &'static RwLock<ByteBoundedCache<PdfPageKey, PdfPreviewPage>> {
+    static CACHE: OnceLock<RwLock<ByteBoundedCache<PdfPageKey, PdfPreviewPage>>> = OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new((HashMap::new(), VecDeque::new(), 0)))
 }
 
 fn pdf_in_flight() -> &'static RwLock<HashSet<PdfPageKey>> {
@@ -266,6 +265,7 @@ fn notify_active_view(refresh_pdf: bool) {
                     if refresh_pdf {
                         let attachments = view.active_pdf_attachments();
                         view.refresh_pdf_previews(&attachments);
+                        view.refresh_pdf_viewer_pages();
                     }
                     cx.notify();
                 });
@@ -342,12 +342,27 @@ impl PdfPageProvider for WasmPdfPageProvider {
         page_index: usize,
         scale: f32,
     ) -> Option<PdfPreviewPage> {
+        match self.request_pdf_page_async(cache_key, bytes, page_index, scale) {
+            PdfAsyncPageResult::Ready(page) => Some(page),
+            PdfAsyncPageResult::Pending | PdfAsyncPageResult::Failed => None,
+        }
+    }
+
+    fn request_pdf_page_async(
+        &self,
+        cache_key: &str,
+        bytes: &[u8],
+        page_index: usize,
+        scale: f32,
+    ) -> PdfAsyncPageResult {
         let pdf_key = resolve_pdf_key(cache_key, bytes);
         let key: PdfPageKey = (pdf_key.clone(), page_index, scale.to_bits());
-        if let Ok(guard) = pdf_pages().read()
-            && let Some(hit) = guard.0.get(&key)
+        if let Ok(mut guard) = pdf_pages().write()
+            && let Some((hit, b)) = guard.0.remove(&key)
         {
-            return Some(hit.clone());
+            guard.1.retain(|k| k != &key);
+            guard.2 = guard.2.saturating_sub(b);
+            return PdfAsyncPageResult::Ready(hit);
         }
         let should_request = pdf_in_flight()
             .write()
@@ -357,8 +372,9 @@ impl PdfPageProvider for WasmPdfPageProvider {
             if let Ok(mut set) = pdf_in_flight().write() {
                 set.remove(&key);
             }
+            return PdfAsyncPageResult::Failed;
         }
-        None
+        PdfAsyncPageResult::Pending
     }
 }
 
@@ -592,19 +608,34 @@ pub fn deliver_pdf_page(
             counts.insert(pdf_key, PdfPageCount::Ready(page_count));
         }
         if let Ok(mut pages) = pdf_pages().write() {
-            let (map, order) = &mut *pages;
-            fifo_insert(
-                map,
-                order,
-                MAX_PDF_CACHE_ENTRIES,
+            let (map, order, total_bytes) = &mut *pages;
+            let bytes = rgba.len();
+            if let Some((_, prev)) = map.remove(&key) {
+                *total_bytes = total_bytes.saturating_sub(prev);
+                order.retain(|k| k != &key);
+            }
+            while !order.is_empty() && total_bytes.saturating_add(bytes) > MAX_PDF_STAGED_BYTES {
+                let Some(oldest) = order.pop_front() else {
+                    break;
+                };
+                if let Some((_, b)) = map.remove(&oldest) {
+                    *total_bytes = total_bytes.saturating_sub(b);
+                }
+            }
+            *total_bytes = total_bytes.saturating_add(bytes);
+            order.push_back(key.clone());
+            map.insert(
                 key,
-                PdfPreviewPage {
-                    page_index,
-                    page_count,
-                    image,
-                    width_pt: (width_px as f32) / scale.max(0.25),
-                    height_pt: (height_px as f32) / scale.max(0.25),
-                },
+                (
+                    PdfPreviewPage {
+                        page_index,
+                        page_count,
+                        image,
+                        width_pt: (width_px as f32) / scale.max(0.25),
+                        height_pt: (height_px as f32) / scale.max(0.25),
+                    },
+                    bytes,
+                ),
             );
         }
         bump_preview_revision();

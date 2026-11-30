@@ -50,8 +50,14 @@ impl ImageStore {
         Self::default()
     }
 
-    fn queue_retired(&mut self, img: Arc<RenderImage>) {
+    pub(crate) fn queue_retired(&mut self, img: Arc<RenderImage>) {
         self.pending_dropped.entry(img.id).or_insert(img);
+    }
+
+    /// Queue a standalone rasterized [`RenderImage`] (such as an evicted PDF page or thumbnail)
+    /// for cross-frame `window.drop_image` GPU reclamation.
+    pub(crate) fn retire_render_image(&mut self, img: Arc<RenderImage>) {
+        self.queue_retired(img);
     }
 
     /// Insert or replace an image slot, queueing any superseded decoded [`RenderImage`]
