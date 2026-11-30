@@ -4,10 +4,10 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import type { Application } from 'express';
 import { static as serveStatic } from 'express';
-import isMobile from 'is-mobile';
 
 import { Config } from '../../base';
 import { SetupMiddleware } from './setup';
+import { isMobileRequest } from '../utils/user-agent';
 
 @Injectable()
 export class StaticFilesResolver implements OnModuleInit {
@@ -109,9 +109,7 @@ export class StaticFilesResolver implements OnModuleInit {
     // fallback all unknown routes
     app.get([basePath, basePath + '/*path'], this.check.use, (req, res) => {
       // EclipSes: phones always get the mobile app, not only on canary.
-      const mobile = isMobile({
-        ua: req.headers['user-agent'] ?? undefined,
-      });
+      const mobile = isMobileRequest(req.headers);
 
       return res.sendFile(
         join(

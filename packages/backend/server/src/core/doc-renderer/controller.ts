@@ -4,7 +4,6 @@ import { join } from 'node:path';
 
 import { Controller, Get, Logger, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import isMobile from 'is-mobile';
 
 import { Config, getRequestTrackerId, metrics } from '../../base';
 import { Models } from '../../models';
@@ -12,6 +11,7 @@ import { htmlSanitize } from '../../native';
 import { Public } from '../auth';
 import { DocReader } from '../doc';
 import { PermissionService } from '../permission';
+import { isMobileRequest } from '../utils/user-agent';
 
 interface RenderOptions {
   title: string;
@@ -80,10 +80,7 @@ export class DocRendererController {
   @Get('/*path')
   async render(@Req() req: Request, @Res() res: Response) {
     // EclipSes: phones always get the mobile app, not only on canary.
-    const assets: HtmlAssets =
-      isMobile({
-        ua: req.headers['user-agent'] ?? undefined,
-      })
+    const assets: HtmlAssets = isMobileRequest(req.headers)
         ? this.mobileAssets
         : this.webAssets;
 

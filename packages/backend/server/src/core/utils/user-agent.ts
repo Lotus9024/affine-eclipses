@@ -202,6 +202,16 @@ export function parseRequestUserAgent(
   return parseUserAgentWithSignals(signals);
 }
 
+const LAYOUT_COOKIE = /(?:^|;\s*)eclipses_layout=(desktop|mobile)(?:;|$)/;
+
+/**
+ * EclipSes: a touch device on a wide screen (a foldable opened, a tablet)
+ * asks for the desktop layout through the `eclipses_layout` cookie, which the
+ * client keeps in line with the screen width.
+ */
 export function isMobileRequest(headers: IncomingHttpHeaders): boolean {
-  return parseRequestUserAgent(headers).isMobile;
+  const mobile = parseRequestUserAgent(headers).isMobile;
+  if (!mobile) return false;
+  const cookie = pickHeaderValue(headers.cookie);
+  return LAYOUT_COOKIE.exec(cookie)?.[1] !== 'desktop';
 }
