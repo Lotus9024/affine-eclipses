@@ -22,6 +22,13 @@ export const getDocIconComponentLit = (icon: IconData) => {
         ${litIcons[`${icon.name}Icon` as keyof typeof litIcons]()}
       </div>`;
     }
+    if (icon.type === IconType.Image) {
+      return html`<img
+        src=${icon.url}
+        alt=""
+        style="width: 1em; height: 1em; border-radius: 22%; object-fit: cover; display: block;"
+      />`;
+    }
     return null;
   };
 };

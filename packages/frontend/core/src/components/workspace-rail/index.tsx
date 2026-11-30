@@ -16,7 +16,13 @@ import * as styles from './index.css';
  * EclipSes: order of the brand workspaces in the rail. Workspaces with other
  * names come after these, in the order the server lists them.
  */
-const BRAND_ORDER = ['eclipsebuxx', 'eclipse mm', 'eclipse pay', 'eclipse trades'];
+const BRAND_ORDER = [
+  'eclipses',
+  'eclipsebuxx',
+  'eclipse mm',
+  'eclipse pay',
+  'eclipse trades',
+];
 
 const rankOf = (name: string) => {
   const index = BRAND_ORDER.indexOf(name.trim().toLowerCase());

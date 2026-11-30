@@ -7,11 +7,13 @@ import { RadioGroup, type RadioItem } from '../radio';
 import * as styles from './icon-picker.css';
 import { AffineIconPicker } from './picker/affine-icon/affine-icon-picker';
 import { EmojiPicker } from './picker/emoji/emoji-picker';
+import { ImagePicker } from './picker/image/image-picker';
 import { type IconData, IconType } from './type';
 
 const panels: Array<RadioItem> = [
   { value: 'Emoji', className: styles.headerNavItem },
   { value: 'Icons', className: styles.headerNavItem },
+  { value: 'Image', className: styles.headerNavItem },
 ];
 
 export const IconPicker = ({
@@ -65,6 +67,12 @@ export const IconPicker = ({
           <AffineIconPicker
             onSelect={(icon, color) => {
               onSelect?.({ type: IconType.AffineIcon, name: icon, color });
+            }}
+          />
+        ) : activePanel === 'Image' ? (
+          <ImagePicker
+            onSelect={url => {
+              onSelect?.({ type: IconType.Image, url });
             }}
           />
         ) : null}
