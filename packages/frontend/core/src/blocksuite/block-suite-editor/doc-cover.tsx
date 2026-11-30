@@ -2,7 +2,7 @@
 // is stored in the document properties as `cover`.
 import { WorkspaceDBService } from '@affine/core/modules/db';
 import { WorkspaceService } from '@affine/core/modules/workspace';
-import { useLiveData, useService } from '@toeverything/infra';
+import { LiveData, useLiveData, useService } from '@toeverything/infra';
 import {
   type ChangeEvent,
   useCallback,
@@ -19,7 +19,10 @@ const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
 const useCoverKey = (docId: string) => {
   const dbService = useService(WorkspaceDBService);
   const properties = useLiveData(
-    useMemo(() => dbService.db.docProperties.get$(docId), [dbService, docId])
+    useMemo(
+      () => LiveData.from(dbService.db.docProperties.get$(docId), null),
+      [dbService, docId]
+    )
   );
   const key = properties?.cover;
   return typeof key === 'string' && key ? key : null;
