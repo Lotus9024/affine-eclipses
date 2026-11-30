@@ -6,7 +6,8 @@ export const docIconPickerTrigger = style({
   height: 64,
   padding: 2,
   selectors: {
-    '&[data-icon-type="emoji"], &[data-icon-type="affine-icon"]': {
+    '&[data-icon-type="emoji"], &[data-icon-type="affine-icon"], &[data-icon-type="image"]':
+      {
       fontSize: 60,
       lineHeight: 1,
     },
@@ -17,6 +18,12 @@ export const docIconPickerTrigger = style({
       display: 'none',
     },
   },
+});
+
+// EclipSes: an image icon fills the trigger like an emoji does
+globalStyle(`${docIconPickerTrigger} img`, {
+  width: 60,
+  height: 60,
 });
 
 export const placeholder = style({

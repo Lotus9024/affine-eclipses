@@ -2,11 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { McpAccessMode, PrismaClient } from '@prisma/client';
 import z from 'zod/v3';
 
-import {
-  DocReader,
-  DocWriter,
-  PgUserspaceDocStorageAdapter,
-} from '../../../core/doc';
+import { DocReader, DocWriter } from '../../../core/doc';
 import { PermissionAccess } from '../../../core/permission';
 import { WorkspaceBlobStorage } from '../../../core/storage';
 import { Models } from '../../../models';
@@ -113,8 +109,7 @@ export class WorkspaceMcpProvider {
     private readonly db: PrismaClient,
     private readonly data: WorkspaceMcpData,
     private readonly models: Models,
-    private readonly blobs: WorkspaceBlobStorage,
-    private readonly userspace: PgUserspaceDocStorageAdapter
+    private readonly blobs: WorkspaceBlobStorage
   ) {}
 
   async for(
@@ -495,9 +490,6 @@ export class WorkspaceMcpProvider {
         ...eclipses,
         models: this.models,
         blobs: this.blobs,
-        pushUserspaceUpdate: async (docId, update) => {
-          await this.userspace.pushDocUpdates(userId, docId, [update], userId);
-        },
       })
     );
 

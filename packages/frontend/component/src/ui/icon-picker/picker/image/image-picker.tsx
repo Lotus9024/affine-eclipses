@@ -70,7 +70,7 @@ export const ImagePicker = ({
         ref={inputRef}
         type="file"
         accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-        hidden
+        style={{ display: 'none' }}
         data-testid="icon-image-input"
         onChange={handleChange}
       />

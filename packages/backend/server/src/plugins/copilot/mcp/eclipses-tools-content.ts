@@ -25,8 +25,6 @@ import {
 export type EclipsesContentContext = EclipsesToolContext & {
   models: Models;
   blobs: WorkspaceBlobStorage;
-  /** Stores an update of a document in the user's own space. */
-  pushUserspaceUpdate: (docId: string, update: Uint8Array) => Promise<void>;
 };
 
 type Args = Record<string, unknown>;
@@ -268,8 +266,15 @@ function encodeCell(block: Block, column: Column, value: unknown): unknown {
     case 'checkbox':
       return value === true || value === 'true';
     case 'date': {
+      // a date without time is stored at noon UTC, so it shows as the same
+      // day in the viewer's timezone
+      const raw = String(value);
       const time =
-        typeof value === 'number' ? value : new Date(String(value)).getTime();
+        typeof value === 'number'
+          ? value
+          : new Date(
+              /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T12:00:00Z` : raw
+            ).getTime();
       if (Number.isNaN(time)) {
         throw new Error(`Column "${column.name}" needs a date (ISO 8601)`);
       }
@@ -1159,26 +1164,10 @@ export function buildEclipsesContentTools(
 
   // ------------------------------------------------------------ favorites ---
 
-  // Favorites are per user, in the user's own space.
+  // Favorites are per user; the client keeps them in the workspace storage,
+  // in a document named after the user.
   const favoriteDocId = `userdata$${userId}$${workspaceId}$favorite`;
-  const loadFavorites = async () => {
-    const record = await db.userSnapshot.findUnique({
-      where: { userId_id: { userId, id: favoriteDocId } },
-      select: { blob: true },
-    });
-    const doc = new Y.Doc();
-    if (record?.blob) {
-      Y.applyUpdate(
-        doc,
-        new Uint8Array(
-          record.blob.buffer,
-          record.blob.byteOffset,
-          record.blob.byteLength
-        )
-      );
-    }
-    return doc;
-  };
+  const loadFavorites = () => data.loadOrEmpty(workspaceId, favoriteDocId);
 
   define(
     'list_favorites',
@@ -1210,28 +1199,28 @@ export function buildEclipsesContentTools(
     ['type', 'id', 'favorite'],
     async args => {
       const key = `${str(args, 'type')!}:${str(args, 'id')!}`;
-      const doc = await loadFavorites();
-      const before = Y.encodeStateVector(doc);
-      doc.transact(() => {
-        if (args.favorite === true) {
-          const rows = tableRows(doc) as { key: string; index: string }[];
-          if (rows.some(row => row.key === key)) return;
-          const last = rows.map(row => row.index).sort().pop() ?? null;
-          let index: string;
-          try {
-            index = orderKeyBetween(last, null);
-          } catch {
-            index = orderKeyBetween(null, null);
+      await data.mutate(
+        workspaceId,
+        favoriteDocId,
+        userId,
+        doc => {
+          if (args.favorite === true) {
+            const rows = tableRows(doc) as { key: string; index: string }[];
+            if (rows.some(row => row.key === key)) return;
+            const last = rows.map(row => row.index).sort().pop() ?? null;
+            let index: string;
+            try {
+              index = orderKeyBetween(last, null);
+            } catch {
+              index = orderKeyBetween(null, null);
+            }
+            tableUpsert(doc, key, { key, index });
+          } else {
+            tableDelete(doc, key, 'key');
           }
-          tableUpsert(doc, key, { key, index });
-        } else {
-          tableDelete(doc, key, 'key');
-        }
-      });
-      const update = Y.encodeStateAsUpdate(doc, before);
-      if (update.byteLength > 2) {
-        await ctx.pushUserspaceUpdate(favoriteDocId, update);
-      }
+        },
+        { create: true }
+      );
       return { success: true };
     },
     'write'
