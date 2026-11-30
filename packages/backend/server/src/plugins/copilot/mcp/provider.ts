@@ -5,6 +5,8 @@ import z from 'zod/v3';
 import { DocReader, DocWriter } from '../../../core/doc';
 import { PermissionAccess } from '../../../core/permission';
 import { DocumentRetrievalService } from '../retrieval/document';
+import { buildEclipsesTools } from './eclipses-tools';
+import { WorkspaceMcpData } from './workspace-data';
 
 type McpTextContent = {
   type: 'text';
@@ -101,7 +103,8 @@ export class WorkspaceMcpProvider {
     private readonly reader: DocReader,
     private readonly writer: DocWriter,
     private readonly retrieval: DocumentRetrievalService,
-    private readonly db: PrismaClient
+    private readonly db: PrismaClient,
+    private readonly data: WorkspaceMcpData
   ) {}
 
   async for(
@@ -466,6 +469,18 @@ export class WorkspaceMcpProvider {
 
       tools.push(createDocument, updateDocument, updateDocumentMeta);
     }
+
+    // EclipSes: sidebar tree, icons, tags, trash, properties and raw access.
+    tools.push(
+      ...buildEclipsesTools({
+        userId,
+        workspaceId,
+        readWrite: accessMode === McpAccessMode.READ_WRITE,
+        ac: this.ac,
+        data: this.data,
+        db: this.db,
+      })
+    );
 
     return {
       name: `AFFiNE MCP Server for Workspace ${workspaceId}`,
