@@ -108,11 +108,10 @@ export class StaticFilesResolver implements OnModuleInit {
 
     // fallback all unknown routes
     app.get([basePath, basePath + '/*path'], this.check.use, (req, res) => {
-      const mobile =
-        env.namespaces.canary &&
-        isMobile({
-          ua: req.headers['user-agent'] ?? undefined,
-        });
+      // EclipSes: phones always get the mobile app, not only on canary.
+      const mobile = isMobile({
+        ua: req.headers['user-agent'] ?? undefined,
+      });
 
       return res.sendFile(
         join(
