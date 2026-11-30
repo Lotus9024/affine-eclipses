@@ -1,5 +1,9 @@
 import { useAppSettingHelper } from '@affine/core/components/hooks/affine/use-app-setting-helper';
 import { RootAppSidebar } from '@affine/core/components/root-app-sidebar';
+import {
+  WorkspaceRail,
+  workspaceRailContent,
+} from '@affine/core/components/workspace-rail';
 import { AppSidebarService } from '@affine/core/modules/app-sidebar';
 import {
   AppSidebarFallback,
@@ -75,12 +79,15 @@ const DesktopLayout = ({
         />
       </div>
       <div className={styles.desktopAppViewMain}>
-        {fallback ? (
-          <AppSidebarFallback />
-        ) : (
-          isInWorkspace && <RootAppSidebar />
-        )}
-        <MainContainer>{children}</MainContainer>
+        {!fallback && isInWorkspace && <WorkspaceRail />}
+        <div className={workspaceRailContent}>
+          {fallback ? (
+            <AppSidebarFallback />
+          ) : (
+            isInWorkspace && <RootAppSidebar />
+          )}
+          <MainContainer>{children}</MainContainer>
+        </div>
       </div>
     </div>
   );
@@ -96,8 +103,15 @@ const BrowserLayout = ({
   return (
     <div className={styles.browserAppViewContainer}>
       <OpenInAppCard />
-      {fallback ? <AppSidebarFallback /> : isInWorkspace && <RootAppSidebar />}
-      <MainContainer>{children}</MainContainer>
+      {!fallback && isInWorkspace && <WorkspaceRail />}
+      <div className={workspaceRailContent}>
+        {fallback ? (
+          <AppSidebarFallback />
+        ) : (
+          isInWorkspace && <RootAppSidebar />
+        )}
+        <MainContainer>{children}</MainContainer>
+      </div>
     </div>
   );
 };
