@@ -163,6 +163,8 @@ const EntityRowShell = ({
         <NavigationPanelTreeNode
           icon={Icon}
           name={entry.name}
+          // EclipSes: show the icon chosen for this folder, page, tag or collection
+          explorerIconConfig={{ where: entry.kind, id: entry.id }}
           to={to}
           active={entry.active}
           collapsed={!row.expanded}

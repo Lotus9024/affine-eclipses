@@ -66,16 +66,13 @@ export const NavigationPanelTreeNode = ({
 
   // EclipSes: show the icon chosen for the folder, page, tag or collection
   const explorerIconService = useService(ExplorerIconService);
+  const iconWhere = explorerIconConfig?.where;
+  const iconId = explorerIconConfig?.id;
   const explorerIcon = useLiveData(
     useMemo(
       () =>
-        explorerIconConfig
-          ? explorerIconService.icon$(
-              explorerIconConfig.where,
-              explorerIconConfig.id
-            )
-          : null,
-      [explorerIconConfig, explorerIconService]
+        iconWhere && iconId ? explorerIconService.icon$(iconWhere, iconId) : null,
+      [iconWhere, iconId, explorerIconService]
     )
   );
   const customIcon = explorerIcon?.icon ? (
