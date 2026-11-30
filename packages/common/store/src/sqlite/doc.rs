@@ -47,6 +47,17 @@ fn row_to_doc_update(row: &sqlx::sqlite::SqliteRow) -> StoreResult<DocUpdate> {
 }
 
 impl SqliteDocStorage {
+    /// Read the workspace `space_id` from `meta` without mutating the database.
+    pub async fn get_space_id(&self) -> StoreResult<Option<String>> {
+        let existing = sqlx::query("SELECT space_id FROM meta LIMIT 1;")
+            .fetch_optional(&self.pool)
+            .await?;
+        match existing {
+            Some(row) => Ok(Some(row.try_get("space_id")?)),
+            None => Ok(None),
+        }
+    }
+
     /// Set or rename the workspace `space_id` in `meta`, migrating root doc rows if renamed.
     pub async fn set_space_id(&self, space_id: &str) -> StoreResult<()> {
         let existing = sqlx::query("SELECT space_id FROM meta LIMIT 1;")
@@ -142,21 +153,60 @@ impl SqliteDocStorage {
             .await
     }
 
+    /// Atomically delete `deleted_doc_ids` and persist `updates` inside a single
+    /// `BEGIN IMMEDIATE` SQLite transaction so permanent document deletions and root directory
+    /// updates commit all-or-nothing on disk.
+    pub async fn apply_updates_and_deletes_atomic(
+        &self,
+        deleted_doc_ids: &[String],
+        updates: &[crate::workspace_db::PendingDocUpdate],
+        create_for_peer: Option<&str>,
+        now_ms: i64,
+    ) -> StoreResult<usize> {
+        let non_empty: Vec<(&str, &[u8])> = updates
+            .iter()
+            .filter(|u| !is_empty_update(&u.update))
+            .map(|u| (u.doc_id.as_str(), u.update.as_slice()))
+            .collect();
+        if deleted_doc_ids.is_empty() && non_empty.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        for doc_id in deleted_doc_ids {
+            Self::delete_doc_on_tx(&mut tx, doc_id).await?;
+        }
+        let committed =
+            Self::apply_updates_on_tx(&mut tx, &non_empty, create_for_peer, now_ms).await?;
+        tx.commit().await?;
+        Ok(committed.len())
+    }
+
     async fn push_updates_in_immediate_tx(
         &self,
         items: &[(&str, &[u8])],
         create_for_peer: Option<&str>,
         now_ms: i64,
     ) -> StoreResult<Vec<(String, NaiveDateTime)>> {
-        let base_ts = millis_to_naive_utc(now_ms);
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let committed = Self::apply_updates_on_tx(&mut tx, items, create_for_peer, now_ms).await?;
+        tx.commit().await?;
+        Ok(committed)
+    }
+
+    async fn apply_updates_on_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        items: &[(&str, &[u8])],
+        create_for_peer: Option<&str>,
+        now_ms: i64,
+    ) -> StoreResult<Vec<(String, NaiveDateTime)>> {
+        let base_ts = millis_to_naive_utc(now_ms);
         let mut committed = Vec::with_capacity(items.len());
 
         for &(doc_id, update) in items {
             let existing_clock: Option<NaiveDateTime> =
                 sqlx::query("SELECT timestamp FROM clocks WHERE doc_id = $1")
                     .bind(doc_id)
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await?
                     .map(|row| row.try_get("timestamp"))
                     .transpose()?;
@@ -171,7 +221,7 @@ impl SqliteDocStorage {
                 .bind(doc_id)
                 .bind(update)
                 .bind(effective_ts)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
 
             sqlx::query(
@@ -180,7 +230,7 @@ impl SqliteDocStorage {
             )
             .bind(doc_id)
             .bind(effective_ts)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
 
             if let Some(peer) = create_for_peer {
@@ -190,7 +240,7 @@ impl SqliteDocStorage {
                 )
                 .bind(peer)
                 .bind(doc_id)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
                 sqlx::query(
                     "INSERT INTO peer_clocks (peer, doc_id, cache_token) \
@@ -198,15 +248,41 @@ impl SqliteDocStorage {
                      ON CONFLICT(peer, doc_id) DO UPDATE SET cache_token = cache_token + 1",
                 )
                 .bind(peer)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
             }
 
             committed.push((doc_id.to_string(), effective_ts));
         }
 
-        tx.commit().await?;
         Ok(committed)
+    }
+
+    async fn delete_doc_on_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        doc_id: &str,
+    ) -> StoreResult<()> {
+        for table in ["updates", "snapshots", "clocks", "indexer_sync"] {
+            let sql = format!("DELETE FROM {table} WHERE doc_id = ?;");
+            sqlx::query(&sql).bind(doc_id).execute(&mut **tx).await?;
+        }
+        sqlx::query(
+            "INSERT INTO peer_clocks (peer, doc_id, cache_token) \
+             SELECT peer, meta.space_id, 1 FROM peer_clocks CROSS JOIN meta \
+             WHERE doc_id = $1 AND pending_create = TRUE \
+             ON CONFLICT(peer, doc_id) DO UPDATE SET cache_token = cache_token + 1",
+        )
+        .bind(doc_id)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "UPDATE peer_clocks SET pending_create = FALSE \
+             WHERE doc_id = $1 AND pending_create = TRUE",
+        )
+        .bind(doc_id)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
     }
 
     /// Read the stored snapshot row for `doc_id` without compacting pending updates.
@@ -221,8 +297,67 @@ impl SqliteDocStorage {
         row.as_ref().map(row_to_doc_record).transpose()
     }
 
+    /// Read and merge `snapshots` + `updates` for `doc_id` in memory without writing back.
+    ///
+    /// Safe on strictly read-only SQLite connections even when uncompacted `updates` rows exist.
+    pub async fn get_doc_readonly(&self, doc_id: &str) -> StoreResult<Option<DocRecord>> {
+        let mut read_tx = self.pool.begin().await?;
+        let snapshot_row = sqlx::query(
+            "SELECT doc_id, data AS bin, updated_at AS timestamp FROM snapshots WHERE doc_id = ?",
+        )
+        .bind(doc_id)
+        .fetch_optional(&mut *read_tx)
+        .await?;
+        let snapshot = snapshot_row.as_ref().map(row_to_doc_record).transpose()?;
+
+        let update_rows = sqlx::query(
+            "SELECT doc_id, created_at AS timestamp, data AS bin \
+             FROM updates WHERE doc_id = ? ORDER BY created_at ASC",
+        )
+        .bind(doc_id)
+        .fetch_all(&mut *read_tx)
+        .await?;
+        let updates: Vec<DocUpdate> = update_rows
+            .iter()
+            .map(row_to_doc_update)
+            .collect::<StoreResult<_>>()?;
+        read_tx.commit().await?;
+
+        if updates.is_empty() {
+            return Ok(snapshot);
+        }
+
+        let timestamp = updates
+            .last()
+            .map(|u| u.timestamp)
+            .into_iter()
+            .chain(snapshot.as_ref().map(|r| r.timestamp))
+            .max()
+            .ok_or(StoreError::ConcurrentModification)?;
+
+        let mut segments = Vec::with_capacity(updates.len() + usize::from(snapshot.is_some()));
+        if let Some(record) = &snapshot {
+            segments.push(record.bin.as_slice());
+        }
+        for update in &updates {
+            segments.push(update.bin.as_slice());
+        }
+        let bin = merge_updates(&segments)?;
+        Ok(Some(DocRecord {
+            doc_id: doc_id.to_string(),
+            bin,
+            timestamp,
+        }))
+    }
+
     /// Read and atomically compact `snapshots` + `updates` for `doc_id`.
+    ///
+    /// When opened via [`SqliteDocStorage::open_read_only`], delegates to [`Self::get_doc_readonly`]
+    /// so no compaction writeback is ever attempted.
     pub async fn get_doc(&self, doc_id: &str) -> StoreResult<Option<DocRecord>> {
+        if self.read_only {
+            return self.get_doc_readonly(doc_id).await;
+        }
         for _ in 0..8 {
             let mut read_tx = self.pool.begin().await?;
             let snapshot_row = sqlx::query(
@@ -452,27 +587,8 @@ impl SqliteDocStorage {
     /// Delete a document across `updates`, `snapshots`, `clocks`, `indexer_sync`,
     /// and clear any `pending_create` flags in `peer_clocks`.
     pub async fn delete_doc(&self, doc_id: &str) -> StoreResult<()> {
-        let mut tx = self.pool.begin().await?;
-        for table in ["updates", "snapshots", "clocks", "indexer_sync"] {
-            let sql = format!("DELETE FROM {table} WHERE doc_id = ?;");
-            sqlx::query(&sql).bind(doc_id).execute(&mut *tx).await?;
-        }
-        sqlx::query(
-            "INSERT INTO peer_clocks (peer, doc_id, cache_token) \
-             SELECT peer, meta.space_id, 1 FROM peer_clocks CROSS JOIN meta \
-             WHERE doc_id = $1 AND pending_create = TRUE \
-             ON CONFLICT(peer, doc_id) DO UPDATE SET cache_token = cache_token + 1",
-        )
-        .bind(doc_id)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "UPDATE peer_clocks SET pending_create = FALSE \
-             WHERE doc_id = $1 AND pending_create = TRUE",
-        )
-        .bind(doc_id)
-        .execute(&mut *tx)
-        .await?;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        Self::delete_doc_on_tx(&mut tx, doc_id).await?;
         tx.commit().await?;
         Ok(())
     }
