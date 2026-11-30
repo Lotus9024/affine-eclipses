@@ -2,10 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { McpAccessMode, PrismaClient } from '@prisma/client';
 import z from 'zod/v3';
 
-import { DocReader, DocWriter } from '../../../core/doc';
+import {
+  DocReader,
+  DocWriter,
+  PgUserspaceDocStorageAdapter,
+} from '../../../core/doc';
 import { PermissionAccess } from '../../../core/permission';
+import { WorkspaceBlobStorage } from '../../../core/storage';
+import { Models } from '../../../models';
 import { DocumentRetrievalService } from '../retrieval/document';
 import { buildEclipsesTools } from './eclipses-tools';
+import { buildEclipsesContentTools } from './eclipses-tools-content';
 import { WorkspaceMcpData } from './workspace-data';
 
 type McpTextContent = {
@@ -104,7 +111,10 @@ export class WorkspaceMcpProvider {
     private readonly writer: DocWriter,
     private readonly retrieval: DocumentRetrievalService,
     private readonly db: PrismaClient,
-    private readonly data: WorkspaceMcpData
+    private readonly data: WorkspaceMcpData,
+    private readonly models: Models,
+    private readonly blobs: WorkspaceBlobStorage,
+    private readonly userspace: PgUserspaceDocStorageAdapter
   ) {}
 
   async for(
@@ -471,14 +481,23 @@ export class WorkspaceMcpProvider {
     }
 
     // EclipSes: sidebar tree, icons, tags, trash, properties and raw access.
+    const eclipses = {
+      userId,
+      workspaceId,
+      readWrite: accessMode === McpAccessMode.READ_WRITE,
+      ac: this.ac,
+      data: this.data,
+      db: this.db,
+    };
     tools.push(
-      ...buildEclipsesTools({
-        userId,
-        workspaceId,
-        readWrite: accessMode === McpAccessMode.READ_WRITE,
-        ac: this.ac,
-        data: this.data,
-        db: this.db,
+      ...buildEclipsesTools(eclipses),
+      ...buildEclipsesContentTools({
+        ...eclipses,
+        models: this.models,
+        blobs: this.blobs,
+        pushUserspaceUpdate: async (docId, update) => {
+          await this.userspace.pushDocUpdates(userId, docId, [update], userId);
+        },
       })
     );
 
