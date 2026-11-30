@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { McpAccessMode } from '@prisma/client';
+import { McpAccessMode, PrismaClient } from '@prisma/client';
 import z from 'zod/v3';
 
 import { DocReader, DocWriter } from '../../../core/doc';
@@ -100,7 +100,8 @@ export class WorkspaceMcpProvider {
     private readonly ac: PermissionAccess,
     private readonly reader: DocReader,
     private readonly writer: DocWriter,
-    private readonly retrieval: DocumentRetrievalService
+    private readonly retrieval: DocumentRetrievalService,
+    private readonly db: PrismaClient
   ) {}
 
   async for(
@@ -175,13 +176,20 @@ export class WorkspaceMcpProvider {
         additionalProperties: false,
       },
       execute: async ({ query, doc_ids, limit }, options) => {
-        const result = await this.retrieval.search(
-          { user: userId, workspace: workspaceId },
-          query,
-          doc_ids,
-          limit ?? 10,
-          options.signal
-        );
+        let result: Awaited<ReturnType<DocumentRetrievalService['search']>>;
+        try {
+          result = await this.retrieval.search(
+            { user: userId, workspace: workspaceId },
+            query,
+            doc_ids,
+            limit ?? 10,
+            options.signal
+          );
+        } catch (error) {
+          return toolError(
+            `Search is not available on this server (${error instanceof Error ? error.message : 'unknown error'}). Use list_documents and read_document instead.`
+          );
+        }
         return toolText(
           JSON.stringify({
             retrieval_mode: result.retrievalMode,
@@ -200,12 +208,83 @@ export class WorkspaceMcpProvider {
       },
     });
 
-    const tools = [readDocument, docSearch];
+    // EclipSes: lists every page of the workspace, so a client can find
+    // documents without the search backend.
+    const listDocuments = defineTool({
+      name: 'list_documents',
+      title: 'List Documents',
+      description:
+        'List the documents (pages) of the workspace with their ID, title, a short summary and last update time, newest first. Use the ID with read_document.',
+      parser: z.object({
+        limit: z.number().int().min(1).max(200).optional(),
+        offset: z.number().int().min(0).optional(),
+      }),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          limit: { type: 'integer', minimum: 1, maximum: 200 },
+          offset: { type: 'integer', minimum: 0 },
+        },
+        additionalProperties: false,
+      },
+      execute: async ({ limit, offset }, options) => {
+        const snapshots = await this.db.snapshot.findMany({
+          where: {
+            workspaceId,
+            NOT: [
+              { id: workspaceId },
+              { id: { startsWith: 'db$' } },
+              { id: { startsWith: 'userdata$' } },
+            ],
+          },
+          select: { id: true, updatedAt: true },
+          orderBy: { updatedAt: 'desc' },
+        });
 
-    if (
-      accessMode === McpAccessMode.READ_WRITE &&
-      (env.dev || env.namespaces.canary)
-    ) {
+        const documents: {
+          doc_id: string;
+          title: string;
+          summary: string;
+          updated_at: string;
+        }[] = [];
+        const skip = offset ?? 0;
+        const take = limit ?? 50;
+        let seen = 0;
+        for (const snapshot of snapshots) {
+          const aborted = abortIfNeeded(options.signal);
+          if (aborted) return aborted;
+          if (documents.length >= take) break;
+
+          const accessible = await this.ac
+            .user(userId)
+            .workspace(workspaceId)
+            .doc(snapshot.id)
+            .can('Doc.Read');
+          if (!accessible) continue;
+
+          const content = await this.reader
+            .getDocContent(workspaceId, snapshot.id)
+            .catch(() => null);
+          // not a page (or an empty one that cannot be parsed)
+          if (!content) continue;
+
+          if (seen++ < skip) continue;
+          documents.push({
+            doc_id: snapshot.id,
+            title: content.title || 'Untitled',
+            summary: content.summary ?? '',
+            updated_at: snapshot.updatedAt.toISOString(),
+          });
+        }
+
+        return toolText(JSON.stringify({ documents }));
+      },
+    });
+
+    const tools = [readDocument, docSearch, listDocuments];
+
+    // EclipSes: write tools are available in every build, not only canary.
+    if (accessMode === McpAccessMode.READ_WRITE) {
       const createDocument = defineTool({
         name: 'create_document',
         title: 'Create Document',

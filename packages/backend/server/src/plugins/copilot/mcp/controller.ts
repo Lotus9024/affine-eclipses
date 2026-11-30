@@ -16,7 +16,6 @@ import type { Request, Response } from 'express';
 import { ActionForbidden, Throttle } from '../../../base';
 import { Public } from '../../../core/auth';
 import { extractTokenFromHeader } from '../../../core/auth/input';
-import { CopilotEnabled } from '../feature';
 import { McpCredentialService } from './credential';
 import { WorkspaceMcpProvider, type WorkspaceMcpServer } from './provider';
 
@@ -47,7 +46,7 @@ const SUPPORTED_PROTOCOL_VERSIONS = new Set([
   '2024-10-07',
 ]);
 
-@CopilotEnabled()
+// EclipSes: the MCP endpoint works without the AI (copilot) module.
 @Controller('/api/workspaces/:workspaceId/mcp')
 export class WorkspaceMcpController {
   private readonly logger = new Logger(WorkspaceMcpController.name);
@@ -57,8 +56,8 @@ export class WorkspaceMcpController {
     private readonly credentials: McpCredentialService
   ) {}
 
-  @Get('/')
-  @Delete('/')
+  @Get(['/', '/:token'])
+  @Delete(['/', '/:token'])
   @Public()
   @HttpCode(HttpStatus.METHOD_NOT_ALLOWED)
   async STATELESS_MCP_ENDPOINT() {
@@ -67,18 +66,23 @@ export class WorkspaceMcpController {
 
   @Throttle('default')
   @Public()
-  @Post('/')
+  // EclipSes: `/:token` lets clients that cannot send an Authorization header
+  // (connectors that only take a URL) carry the credential in the path.
+  @Post(['/', '/:token'])
   async mcp(
     @Req() req: Request,
     @Res() res: Response,
-    @Param('workspaceId') workspaceId: string
+    @Param('workspaceId') workspaceId: string,
+    @Param('token') pathToken?: string
   ) {
     const abortController = new AbortController();
     req.on('close', () => abortController.abort());
 
     try {
       const token =
-        extractTokenFromHeader(req.get('authorization') ?? '') ?? '';
+        extractTokenFromHeader(req.get('authorization') ?? '') ||
+        pathToken ||
+        '';
       const credential = await this.credentials.authenticate(
         token,
         workspaceId
