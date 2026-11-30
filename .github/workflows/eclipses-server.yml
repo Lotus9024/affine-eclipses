@@ -40,6 +40,9 @@ jobs:
           grep -q '"version": "0.27.4"' /tmp/official-package.json || { echo "official image is not 0.27.4"; cat /tmp/official-package.json | head -5; exit 1; }
           docker cp "$id":/app/dist/server-native.x64.node packages/backend/native/server-native.x64.node
           docker rm "$id" > /dev/null
+          # the bundler resolves every architecture; only x64 is deployed
+          cp packages/backend/native/server-native.x64.node packages/backend/native/server-native.arm64.node
+          cp packages/backend/native/server-native.x64.node packages/backend/native/server-native.armv7.node
           ls -alh packages/backend/native/*.node
       - name: Build Server
         run: yarn workspace @affine/server build
