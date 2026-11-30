@@ -36,7 +36,8 @@ const AffineEditorSettingSchema = z.object({
   displayAddIconOption: z.boolean().default(true),
   fullWidthLayout: z.boolean().default(false),
   displayDocInfo: z.boolean().default(true),
-  displayBiDirectionalLink: z.boolean().default(true),
+  // EclipSes: off by default (each user can turn it on in Settings > Editor)
+  displayBiDirectionalLink: z.boolean().default(false),
   edgelessDefaultTheme: z
     .enum(['specified', 'dark', 'light', 'auto'])
     .default('specified'),

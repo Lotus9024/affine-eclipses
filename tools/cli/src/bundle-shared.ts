@@ -1,5 +1,8 @@
 import type { Configuration as RspackDevServerConfiguration } from '@rspack/dev-server';
 
+
+const DEV_API = process.env.AFFINE_DEV_API ?? 'http://localhost:3010';
+
 export const RSPACK_SUPPORTED_PACKAGES = [
   '@affine/admin',
   '@affine/web',
@@ -54,19 +57,18 @@ export const DEFAULT_DEV_SERVER_CONFIG: RspackDevServerConfiguration = {
       },
     ],
   },
+  // EclipSes: AFFINE_DEV_API points the dev server at a remote server (e.g.
+  // the Square deployment) so the web app can be tested locally with live data
   proxy: [
-    {
-      context: '/api',
-      target: 'http://localhost:3010',
-    },
-    {
-      context: '/socket.io',
-      target: 'http://localhost:3010',
-      ws: true,
-    },
-    {
-      context: '/graphql',
-      target: 'http://localhost:3010',
-    },
-  ],
+    { context: '/api' },
+    { context: '/socket.io', ws: true },
+    { context: '/graphql' },
+  ].map(entry => ({
+    ...entry,
+    target: DEV_API,
+    changeOrigin: true,
+    secure: true,
+    cookieDomainRewrite: '',
+    headers: { origin: DEV_API },
+  })),
 };
