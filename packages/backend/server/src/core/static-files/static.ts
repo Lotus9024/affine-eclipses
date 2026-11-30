@@ -37,9 +37,8 @@ export class StaticFilesResolver implements OnModuleInit {
     const rootPath = basePath || '/';
     const staticPath = join(env.projectRoot, 'static');
     const adminPath = join(staticPath, 'admin');
-    const mobilePath = env.namespaces.canary
-      ? join(staticPath, 'mobile')
-      : staticPath;
+    // EclipSes: phones always get the mobile app, not only on canary.
+    const mobilePath = join(staticPath, 'mobile');
 
     const staticAsset = serveStatic(staticPath, {
       redirect: false,

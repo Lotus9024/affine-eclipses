@@ -2,6 +2,7 @@ import { Tooltip } from '@affine/component';
 import { useNavigateHelper } from '@affine/core/components/hooks/use-navigate-helper';
 import { useWorkspaceInfo } from '@affine/core/components/hooks/use-workspace-info';
 import { WorkspaceAvatar } from '@affine/core/components/workspace-avatar';
+import { AppSidebarService } from '@affine/core/modules/app-sidebar';
 import { GlobalContextService } from '@affine/core/modules/global-context';
 import {
   type WorkspaceMetadata,
@@ -77,6 +78,9 @@ export const WorkspaceRail = () => {
     globalContextService.globalContext.workspaceId.$
   );
   const { jumpToPage } = useNavigateHelper();
+  const sidebar = useService(AppSidebarService).sidebar;
+  const sidebarOpen = useLiveData(sidebar.open$);
+  const smallScreen = useLiveData(sidebar.smallScreenMode$);
 
   useEffect(() => {
     workspacesService.list.revalidate();
@@ -90,6 +94,12 @@ export const WorkspaceRail = () => {
     },
     [currentWorkspaceId, jumpToPage]
   );
+
+  // The rail belongs to the sidebar: it hides when the sidebar is collapsed
+  // and on small screens, where the sidebar floats over the page.
+  if (!sidebarOpen || smallScreen) {
+    return null;
+  }
 
   return (
     <nav

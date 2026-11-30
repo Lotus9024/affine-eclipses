@@ -79,8 +79,8 @@ export class DocRendererController {
   @Public()
   @Get('/*path')
   async render(@Req() req: Request, @Res() res: Response) {
+    // EclipSes: phones always get the mobile app, not only on canary.
     const assets: HtmlAssets =
-      env.namespaces.canary &&
       isMobile({
         ua: req.headers['user-agent'] ?? undefined,
       })

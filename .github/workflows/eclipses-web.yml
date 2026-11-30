@@ -40,3 +40,26 @@ jobs:
           path: ./packages/frontend/apps/web/dist
           if-no-files-found: error
           retention-days: 7
+
+  build-mobile:
+    name: Build @affine/mobile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup Version
+        uses: ./.github/actions/setup-version
+        with:
+          app-version: 0.27.4
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-node
+      - name: Build Mobile
+        run: yarn affine @affine/mobile build
+        env:
+          BUILD_TYPE: stable
+      - name: Upload mobile artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile
+          path: ./packages/frontend/apps/mobile/dist
+          if-no-files-found: error
+          retention-days: 7
