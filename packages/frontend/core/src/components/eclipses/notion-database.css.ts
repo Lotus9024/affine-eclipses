@@ -25,3 +25,39 @@ globalStyle('affine-database .affine-database-column-text-content', {
 });
 // vertical column separators
 globalStyle('affine-database .css-1lj28in', { opacity: 0.35 });
+
+// Like Notion: every cell shows one line, cut with "…"; the whole content
+// shows while editing the cell or when the row/page is opened.
+const tableCell =
+  'affine-database dv-table-view-cell-container:not([data-editing="true"])';
+globalStyle(tableCell, { maxHeight: 34, overflow: 'hidden' });
+globalStyle(`${tableCell} *`, {
+  whiteSpace: 'nowrap !important' as 'nowrap',
+  wordBreak: 'normal !important' as 'normal',
+  overflowWrap: 'normal !important' as 'normal',
+});
+globalStyle(`${tableCell} :is(.inline-editor, rich-text)`, {
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+});
+globalStyle(`${tableCell} v-line:not(:first-of-type)`, { display: 'none' });
+
+// board cards: each field on one line too
+const kanbanCell =
+  'affine-data-view-kanban-cell:not([data-editing="true"]):not(.editing)';
+globalStyle(kanbanCell, { maxHeight: 28, overflow: 'hidden' });
+globalStyle(`${kanbanCell} *`, {
+  whiteSpace: 'nowrap !important' as 'nowrap',
+  wordBreak: 'normal !important' as 'normal',
+});
+globalStyle(`${kanbanCell} :is(.inline-editor, rich-text)`, {
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+});
+globalStyle(`${kanbanCell} v-line:not(:first-of-type)`, { display: 'none' });
+
+// the generic "T" icon in board cards too
+globalStyle(
+  'affine-data-view-kanban-card :is(div, span):has(> svg > path[d^="M3.25 4A"])',
+  { display: 'none' }
+);

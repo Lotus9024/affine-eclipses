@@ -419,7 +419,7 @@ export class MobileShellDataProjection extends Service {
                 this.docsSearch.indexer.addPriority(id, 10),
               ]);
               const subscription = this.docsSearch
-                .watchRefsBySourceFrom([...ids])
+                .watchRefsBySourceFrom([...ids], { excludeDatabaseRows: true })
                 .subscribe(subscriber);
               ids.forEach(id => {
                 this.docsSearch.indexer

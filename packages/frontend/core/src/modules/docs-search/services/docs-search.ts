@@ -228,13 +228,21 @@ export class DocsSearchService extends Service {
       );
   }
 
-  watchRefsFrom(ids: string | string[]) {
+  /**
+   * EclipSes: `excludeDatabaseRows` leaves out links made by database rows
+   * (a row linked to its page), so the sidebar does not list every row page
+   * under the page of the database, like Notion.
+   */
+  watchRefsFrom(
+    ids: string | string[],
+    options: { excludeDatabaseRows?: boolean } = {}
+  ) {
     const docIds = Array.isArray(ids) ? ids : [ids];
     if (docIds.length === 0) {
       return of([]);
     }
 
-    return this.watchRefsBySourceFrom(docIds).pipe(
+    return this.watchRefsBySourceFrom(docIds, options).pipe(
       map((refsBySource): IndexedDocReference[] => {
         const refs = Array.from(refsBySource.values()).flat();
         return Array.from(
@@ -251,7 +259,10 @@ export class DocsSearchService extends Service {
     );
   }
 
-  watchRefsBySourceFrom(ids: string | string[]) {
+  watchRefsBySourceFrom(
+    ids: string | string[],
+    options: { excludeDatabaseRows?: boolean } = {}
+  ) {
     const docIds = Array.isArray(ids) ? ids : [ids];
     if (docIds.length === 0) {
       return of(new Map<string, IndexedDocReference[]>());
@@ -277,6 +288,21 @@ export class DocsSearchService extends Service {
               type: 'exists',
               field: 'refDocId',
             },
+            ...(options.excludeDatabaseRows
+              ? [
+                  {
+                    type: 'boolean' as const,
+                    occur: 'must_not' as const,
+                    queries: [
+                      {
+                        type: 'match' as const,
+                        field: 'parentFlavour',
+                        match: 'affine:database',
+                      },
+                    ],
+                  },
+                ]
+              : []),
           ],
         },
         {

@@ -113,7 +113,11 @@ export const NavigationPanelDocNode = ({
     useMemo(
       () =>
         LiveData.from(
-          !isCollapsed ? docsSearchService.watchRefsFrom(docId) : NEVER,
+          !isCollapsed
+            ? docsSearchService.watchRefsFrom(docId, {
+                excludeDatabaseRows: true,
+              })
+            : NEVER,
           null
         ),
       [docsSearchService, docId, isCollapsed]
