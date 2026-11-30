@@ -875,7 +875,7 @@ export const MobileNavigationVirtualScroller = () => {
           afterNextPaint(saveSnapshot);
         }}
         components={virtuosoComponents}
-        itemContent={(_, row) => {
+        itemContent={(index, row) => {
           if (row.kind === 'section') {
             const section = row.entityId as keyof typeof sectionTitles;
             return (
@@ -921,7 +921,20 @@ export const MobileNavigationVirtualScroller = () => {
           if (row.kind === 'action') {
             return <NavigationAction row={row} />;
           }
-          return <ProjectedEntityRow row={row} toggle={() => toggle(row)} />;
+          // EclipSes: a divider between the top-level brand folders
+          const brandDivider =
+            row.kind === 'folder' &&
+            row.depth === 1 &&
+            index > 0 &&
+            rows[index - 1]?.kind !== 'section';
+          return (
+            <>
+              {brandDivider ? (
+                <div className={styles.brandDivider} role="presentation" />
+              ) : null}
+              <ProjectedEntityRow row={row} toggle={() => toggle(row)} />
+            </>
+          );
         }}
       />
     </div>

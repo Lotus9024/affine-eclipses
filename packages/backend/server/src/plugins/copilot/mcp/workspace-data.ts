@@ -16,6 +16,7 @@ export const WORKSPACE_TABLE_KEYS: Record<string, string> = {
   docCustomPropertyInfo: 'id',
   pinnedCollections: 'collectionId',
   explorerIcon: 'id',
+  mediaLibrary: 'id',
 };
 
 export type JsonValue =
@@ -35,6 +36,8 @@ export type RawPatchOperation = {
   length?: number;
   /** 'json' stores plain values; 'y' converts objects/arrays to shared types. */
   as?: 'json' | 'y';
+  /** Text formatting of an insert into a text (bold, link, doc reference…). */
+  attributes?: Record<string, JsonValue>;
   /** Kind of a top-level type that does not exist yet. */
   root_type?: 'map' | 'array' | 'text';
 };
@@ -170,7 +173,8 @@ export function applyRawOperation(doc: Y.Doc, operation: RawPatchOperation) {
       if (op === 'insert') {
         target.insert(
           operation.index ?? target.length,
-          String(operation.value ?? '')
+          String(operation.value ?? ''),
+          operation.attributes as Record<string, unknown> | undefined
         );
       } else {
         target.delete(operation.index ?? 0, operation.length ?? 1);

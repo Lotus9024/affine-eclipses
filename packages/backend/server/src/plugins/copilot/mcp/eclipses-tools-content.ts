@@ -10,6 +10,11 @@ import type { Models } from '../../../models';
 import { WorkspaceMemberStatus, WorkspaceRole } from '../../../models';
 import type { EclipsesToolContext } from './eclipses-tools';
 import { orderKeyBetween } from './fractional-indexing';
+import {
+  MEDIA_LIBRARY_TABLE,
+  mediaFilePath,
+  type MediaLibraryRow,
+} from './media-library';
 import type {
   WorkspaceMcpToolDefinition,
   WorkspaceMcpToolResult,
@@ -17,6 +22,7 @@ import type {
 import {
   type JsonValue,
   tableDelete,
+  tableRow,
   tableRows,
   tableUpsert,
   toShared,
@@ -25,6 +31,8 @@ import {
 export type EclipsesContentContext = EclipsesToolContext & {
   models: Models;
   blobs: WorkspaceBlobStorage;
+  /** Absolute URL of a server path, for public links. */
+  link: (path: string) => string;
 };
 
 type Args = Record<string, unknown>;
@@ -253,7 +261,9 @@ function encodeCell(block: Block, column: Column, value: unknown): unknown {
       return ensureOption(block, column, String(value));
     case 'multi-select': {
       const names = Array.isArray(value) ? value : [value];
-      return toShared(names.map(name => ensureOption(block, column, String(name))));
+      return toShared(
+        names.map(name => ensureOption(block, column, String(name)))
+      );
     }
     case 'number':
     case 'progress': {
@@ -283,9 +293,7 @@ function encodeCell(block: Block, column: Column, value: unknown): unknown {
     case 'rich-text':
       return new Y.Text(String(value));
     default:
-      return typeof value === 'object'
-        ? toShared(value as JsonValue)
-        : value;
+      return typeof value === 'object' ? toShared(value as JsonValue) : value;
   }
 }
 
@@ -367,7 +375,10 @@ function updateViews(
   const views = viewsArray(block);
   const next = (views.toJSON() as Record<string, unknown>[]).map(change);
   views.delete(0, views.length);
-  views.insert(0, next.map(view => toShared(view as JsonValue)));
+  views.insert(
+    0,
+    next.map(view => toShared(view as JsonValue))
+  );
 }
 
 function describeDatabase(doc: Y.Doc, block: Block) {
@@ -527,7 +538,10 @@ export function buildEclipsesContentTools(
     ['doc_id', 'database_id'],
     async args => {
       const doc = await loadPage(str(args, 'doc_id')!);
-      return describeDatabase(doc, databaseBlock(doc, str(args, 'database_id')!));
+      return describeDatabase(
+        doc,
+        databaseBlock(doc, str(args, 'database_id')!)
+      );
     }
   );
 
@@ -740,7 +754,8 @@ export function buildEclipsesContentTools(
         const block = databaseBlock(doc, str(args, 'database_id')!);
         const children = childrenOf(block);
         const index = children.toArray().indexOf(rowId);
-        if (index === -1) throw new Error('row_id is not a row of this database');
+        if (index === -1)
+          throw new Error('row_id is not a row of this database');
         children.delete(index, 1);
         cellsMap(block).delete(rowId);
         blocksOf(doc).delete(rowId);
@@ -992,11 +1007,15 @@ export function buildEclipsesContentTools(
   define(
     'set_document_cover',
     'Set or Remove Page Cover',
-    'Sets the cover (banner across the top of a page, like in Notion) from an image data URL or a blob ID already uploaded, or removes it with remove=true.',
+    'Sets the cover (banner across the top of a page, like in Notion) from an image data URL, a blob ID already uploaded or a media library file_id, or removes it with remove=true.',
     {
       doc_id: { type: 'string' },
       data_url: { type: 'string', description: 'data:image/...;base64,...' },
       blob_id: { type: 'string' },
+      file_id: {
+        type: 'string',
+        description: 'ID of a file of the media library (list_files).',
+      },
       remove: { type: 'boolean' },
     },
     ['doc_id'],
@@ -1016,8 +1035,12 @@ export function buildEclipsesContentTools(
       }
       const dataUrl = str(args, 'data_url', false);
       let key = str(args, 'blob_id', false);
+      const fileId = str(args, 'file_id', false);
+      if (fileId) key = (await libraryFile(fileId)).key;
       if (dataUrl) key = (await putBlob(dataUrl)).key;
-      if (!key) throw new Error('give "data_url", "blob_id" or remove=true');
+      if (!key) {
+        throw new Error('give "data_url", "blob_id", "file_id" or remove=true');
+      }
       await data.mutate(
         workspaceId,
         propertiesDoc,
@@ -1026,6 +1049,138 @@ export function buildEclipsesContentTools(
         { create: true }
       );
       return { success: true, blob_id: key };
+    },
+    'write'
+  );
+
+  // -------------------------------------------------------- media library ---
+
+  const libraryDoc = data.tableDocId(workspaceId, MEDIA_LIBRARY_TABLE);
+  const describeFile = (row: MediaLibraryRow) => ({
+    file_id: row.id,
+    name: row.name,
+    folder: row.folder ?? '',
+    type: row.type ?? '',
+    bytes: row.size ?? null,
+    blob_id: row.key,
+    created_at: row.createdAt ? new Date(row.createdAt).toISOString() : null,
+    public_url: ctx.link(mediaFilePath(workspaceId, row)),
+  });
+  const libraryFile = async (fileId: string) => {
+    const doc = await data.loadOrEmpty(workspaceId, libraryDoc);
+    const row = tableRow(doc, fileId) as MediaLibraryRow | null;
+    if (!row) throw new Error(`File ${fileId} not found in the media library`);
+    return row;
+  };
+  const secretId = () => randomBytes(18).toString('base64url');
+
+  define(
+    'list_files',
+    'List Media Library Files',
+    'Lists the files of the media library (the "Arquivos" page): icons, covers, embed images and any other upload, each with its secret public link (public_url) that works without login, e.g. in Discord embeds. Filter by folder (brand) or by a text in the name.',
+    {
+      folder: { type: 'string' },
+      query: { type: 'string' },
+    },
+    [],
+    async args => {
+      const folder = str(args, 'folder', false);
+      const query = str(args, 'query', false)?.toLowerCase();
+      const doc = await data.loadOrEmpty(workspaceId, libraryDoc);
+      const files = (tableRows(doc) as MediaLibraryRow[])
+        .filter(row => typeof row.key === 'string')
+        .filter(row => folder === undefined || (row.folder ?? '') === folder)
+        .filter(row => !query || (row.name ?? '').toLowerCase().includes(query))
+        .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+        .map(describeFile);
+      return { files, count: files.length };
+    }
+  );
+
+  define(
+    'upload_file',
+    'Upload File to Media Library',
+    'Adds a file to the media library from a data URL (or reuses a blob already in the workspace) and returns its secret public link, usable in Discord embeds, sites and bots. The file_id also works as a page cover (set_document_cover).',
+    {
+      data_url: { type: 'string', description: 'data:<mime>;base64,<data>' },
+      blob_id: { type: 'string' },
+      name: { type: 'string', description: 'File name, e.g. capa-pix.png' },
+      folder: {
+        type: 'string',
+        description: 'Brand folder, e.g. "EclipSe Pay" or "Geral".',
+      },
+    },
+    ['name'],
+    async args => {
+      const dataUrl = str(args, 'data_url', false);
+      let key = str(args, 'blob_id', false);
+      let type: string | undefined;
+      let size: number | undefined;
+      if (dataUrl) {
+        const blob = await putBlob(dataUrl);
+        key = blob.key;
+        type = blob.mime;
+        size = blob.size;
+      }
+      if (!key) throw new Error('give "data_url" or "blob_id"');
+      const row: MediaLibraryRow = {
+        id: secretId(),
+        key,
+        name: str(args, 'name')!,
+        type,
+        size,
+        folder: str(args, 'folder', false) ?? '',
+        createdAt: Date.now(),
+      };
+      await data.mutate(
+        workspaceId,
+        libraryDoc,
+        userId,
+        doc => tableUpsert(doc, row.id, { ...row }),
+        { create: true }
+      );
+      return { success: true, ...describeFile(row) };
+    },
+    'write'
+  );
+
+  define(
+    'update_file',
+    'Rename or Move Library File',
+    'Renames a media library file and/or moves it to another folder. The public link keeps working (only its last part, the name, changes).',
+    {
+      file_id: { type: 'string' },
+      name: { type: 'string' },
+      folder: { type: 'string' },
+    },
+    ['file_id'],
+    async args => {
+      const row = await libraryFile(str(args, 'file_id')!);
+      const next = {
+        ...row,
+        name: str(args, 'name', false) ?? row.name,
+        folder: str(args, 'folder', false) ?? row.folder ?? '',
+      };
+      await data.mutate(workspaceId, libraryDoc, userId, doc =>
+        tableUpsert(doc, row.id, { name: next.name, folder: next.folder })
+      );
+      return { success: true, ...describeFile(next) };
+    },
+    'write'
+  );
+
+  define(
+    'delete_file',
+    'Delete Library File',
+    'Removes a file from the media library. Its public link stops working at once (embeds that use it lose the image). Pages that use the same image as cover keep it.',
+    { file_id: { type: 'string' } },
+    ['file_id'],
+    async args => {
+      const row = await libraryFile(str(args, 'file_id')!);
+      await data.mutate(workspaceId, libraryDoc, userId, doc =>
+        tableDelete(doc, row.id, 'id')
+      );
+      return { success: true, file_id: row.id };
     },
     'write'
   );
@@ -1049,9 +1204,7 @@ export function buildEclipsesContentTools(
   };
   const readCollections = (doc: Y.Doc) => {
     const list = doc.getMap<unknown>('setting').get('collections');
-    return (
-      list instanceof Y.Array ? list.toJSON() : []
-    ) as CollectionInfo[];
+    return (list instanceof Y.Array ? list.toJSON() : []) as CollectionInfo[];
   };
 
   define(
@@ -1248,7 +1401,11 @@ export function buildEclipsesContentTools(
           if (args.favorite === true) {
             const rows = tableRows(doc) as { key: string; index: string }[];
             if (rows.some(row => row.key === key)) return;
-            const last = rows.map(row => row.index).sort().pop() ?? null;
+            const last =
+              rows
+                .map(row => row.index)
+                .sort()
+                .pop() ?? null;
             let index: string;
             try {
               index = orderKeyBetween(last, null);
@@ -1318,7 +1475,9 @@ export function buildEclipsesContentTools(
       await models.workspaceUser.set(
         workspaceId,
         user.id,
-        args.role === 'admin' ? WorkspaceRole.Admin : WorkspaceRole.Collaborator,
+        args.role === 'admin'
+          ? WorkspaceRole.Admin
+          : WorkspaceRole.Collaborator,
         { status: WorkspaceMemberStatus.Accepted, inviterId: userId }
       );
       return { success: true, user_id: user.id };

@@ -14,13 +14,14 @@ import { useI18n } from '@affine/i18n';
 import { track } from '@affine/track';
 import { AddOrganizeIcon } from '@blocksuite/icons/rc';
 import { useLiveData, useServices } from '@toeverything/infra';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { CollapsibleSection } from '../../layouts/collapsible-section';
 import { NavigationPanelFolderNode } from '../../nodes/folder';
 import { NavigationPanelTreeRoot } from '../../tree';
 import { organizeChildrenDropEffect } from './dnd';
 import { RootEmpty } from './empty';
+import * as styles from './index.css';
 
 export const NavigationPanelOrganize = () => {
   const { organizeService, navigationPanelService } = useServices({
@@ -128,20 +129,25 @@ export const NavigationPanelOrganize = () => {
           />
         }
       >
-        {folders.map(child => (
-          <NavigationPanelFolderNode
-            key={child.id}
-            nodeId={child.id as string}
-            defaultRenaming={child.id === newFolderId}
-            onDrop={handleOnChildrenDrop}
-            dropEffect={organizeChildrenDropEffect}
-            canDrop={handleChildrenCanDrop}
-            location={{
-              at: 'navigation-panel:organize:folder-node',
-              nodeId: child.id as string,
-            }}
-            parentPath={path}
-          />
+        {folders.map((child, index) => (
+          <Fragment key={child.id}>
+            {/* EclipSes: a divider between the top-level brand folders */}
+            {index > 0 ? (
+              <div className={styles.brandDivider} role="presentation" />
+            ) : null}
+            <NavigationPanelFolderNode
+              nodeId={child.id as string}
+              defaultRenaming={child.id === newFolderId}
+              onDrop={handleOnChildrenDrop}
+              dropEffect={organizeChildrenDropEffect}
+              canDrop={handleChildrenCanDrop}
+              location={{
+                at: 'navigation-panel:organize:folder-node',
+                nodeId: child.id as string,
+              }}
+              parentPath={path}
+            />
+          </Fragment>
         ))}
       </NavigationPanelTreeRoot>
     </CollapsibleSection>

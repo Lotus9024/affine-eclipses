@@ -14,6 +14,7 @@ import { CopilotController } from './controller';
 import { CopilotFeatureGuard, CopilotFeatureService } from './feature';
 import { WorkspaceMcpController } from './mcp/controller';
 import { McpCredentialService } from './mcp/credential';
+import { EclipsesFilesController } from './mcp/files-controller';
 import { McpCredentialResolver } from './mcp/resolver';
 import {
   COPILOT_API_PROVIDERS,
@@ -74,11 +75,17 @@ export class CopilotApiModule {}
 @Module({
   imports: [
     PermissionModule,
+    // EclipSes: WorkspaceBlobStorage for the public media library links
+    StorageModule,
     CopilotKernelModule,
     CopilotFeatureModule,
     CopilotApiModule,
   ],
   providers: [McpCredentialService, McpCredentialResolver],
-  controllers: [CopilotController, WorkspaceMcpController],
+  controllers: [
+    CopilotController,
+    WorkspaceMcpController,
+    EclipsesFilesController,
+  ],
 })
 export class CopilotModule {}

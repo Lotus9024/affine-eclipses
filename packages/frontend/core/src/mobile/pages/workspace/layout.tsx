@@ -1,6 +1,7 @@
 import { uniReactRoot } from '@affine/component';
 import { AffineErrorBoundary } from '@affine/core/components/affine/affine-error-boundary';
 import { AiLoginRequiredModal } from '@affine/core/components/affine/auth/ai-login-required';
+import { MediaLibraryProvider } from '@affine/core/components/eclipses/media-library-provider';
 import { SWRConfigProvider } from '@affine/core/components/providers/swr-config-provider';
 import { WorkspaceSideEffects } from '@affine/core/components/providers/workspace-side-effects';
 import {
@@ -140,16 +141,18 @@ export const WorkspaceLayout = ({
         <WorkspaceBackReset workspaceId={workspace.id} />
         <AffineErrorBoundary height="100dvh">
           <SWRConfigProvider>
-            <MobileShellHost>
-              <WorkspaceDialogs />
+            <MediaLibraryProvider>
+              <MobileShellHost>
+                <WorkspaceDialogs />
 
-              {/* ---- some side-effect components ---- */}
-              <PeekViewManagerModal />
-              <AiLoginRequiredModal />
-              <uniReactRoot.Root />
-              <WorkspaceSideEffects />
-              {children}
-            </MobileShellHost>
+                {/* ---- some side-effect components ---- */}
+                <PeekViewManagerModal />
+                <AiLoginRequiredModal />
+                <uniReactRoot.Root />
+                <WorkspaceSideEffects />
+                {children}
+              </MobileShellHost>
+            </MediaLibraryProvider>
           </SWRConfigProvider>
         </AffineErrorBoundary>
       </FrameworkScope>

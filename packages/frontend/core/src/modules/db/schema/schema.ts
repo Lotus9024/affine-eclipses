@@ -49,6 +49,17 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
     collectionId: f.string().primaryKey(),
     index: f.string(),
   },
+  // EclipSes: media library (the "Arquivos" page). The row ID is the random
+  // secret of the file's public link /api/files/<workspace>/<id>/<name>.
+  mediaLibrary: {
+    id: f.string().primaryKey(),
+    key: f.string(),
+    name: f.string(),
+    type: f.string().optional(),
+    size: f.number().optional(),
+    folder: f.string().optional(),
+    createdAt: f.number().optional(),
+  },
   explorerIcon: {
     /**
      * ${doc|collection|folder|tag}:${id}
@@ -60,6 +71,9 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
 export type AFFiNEWorkspaceDbSchema = typeof AFFiNE_WORKSPACE_DB_SCHEMA;
 
 export type DocProperties = ORMEntity<AFFiNEWorkspaceDbSchema['docProperties']>;
+export type MediaLibraryFile = ORMEntity<
+  AFFiNEWorkspaceDbSchema['mediaLibrary']
+>;
 export type DocCustomPropertyInfo = ORMEntity<
   AFFiNEWorkspaceDbSchema['docCustomPropertyInfo']
 >;

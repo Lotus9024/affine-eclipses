@@ -1,6 +1,7 @@
 import { uniReactRoot } from '@affine/component';
 import { AiLoginRequiredModal } from '@affine/core/components/affine/auth/ai-login-required';
 import { useResponsiveSidebar } from '@affine/core/components/hooks/use-responsive-siedebar';
+import { MediaLibraryProvider } from '@affine/core/components/eclipses/media-library-provider';
 import { SWRConfigProvider } from '@affine/core/components/providers/swr-config-provider';
 import { WorkspaceSideEffects } from '@affine/core/components/providers/workspace-side-effects';
 import { AIIsland } from '@affine/core/desktop/components/ai-island';
@@ -20,22 +21,24 @@ export const WorkspaceLayout = function WorkspaceLayout({
   const currentWorkspace = useService(WorkspaceService).workspace;
   return (
     <SWRConfigProvider>
-      <WorkspaceDialogs />
+      <MediaLibraryProvider>
+        <WorkspaceDialogs />
 
-      {/* ---- some side-effect components ---- */}
-      {currentWorkspace?.flavour !== 'local' ? (
-        <QuotaCheck workspaceMeta={currentWorkspace.meta} />
-      ) : null}
-      <AiLoginRequiredModal />
-      <WorkspaceSideEffects />
-      <PeekViewManagerModal />
-      <DocumentTitle />
+        {/* ---- some side-effect components ---- */}
+        {currentWorkspace?.flavour !== 'local' ? (
+          <QuotaCheck workspaceMeta={currentWorkspace.meta} />
+        ) : null}
+        <AiLoginRequiredModal />
+        <WorkspaceSideEffects />
+        <PeekViewManagerModal />
+        <DocumentTitle />
 
-      <WorkspaceLayoutInner>{children}</WorkspaceLayoutInner>
-      {/* should show after workspace loaded */}
-      {/* FIXME: wait for better ai, <WorkspaceAIOnboarding /> */}
-      <AIIsland />
-      <uniReactRoot.Root />
+        <WorkspaceLayoutInner>{children}</WorkspaceLayoutInner>
+        {/* should show after workspace loaded */}
+        {/* FIXME: wait for better ai, <WorkspaceAIOnboarding /> */}
+        <AIIsland />
+        <uniReactRoot.Root />
+      </MediaLibraryProvider>
     </SWRConfigProvider>
   );
 };

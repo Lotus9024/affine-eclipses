@@ -6,7 +6,11 @@ import { WorkspaceDB } from './entities/db';
 import { WorkspaceDBTable } from './entities/table';
 import { WorkspaceDBService } from './services/db';
 
-export type { DocCustomPropertyInfo, DocProperties } from './schema';
+export type {
+  DocCustomPropertyInfo,
+  DocProperties,
+  MediaLibraryFile,
+} from './schema';
 export { WorkspaceDBService } from './services/db';
 
 export function configureWorkspaceDBModule(framework: Framework) {

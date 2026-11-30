@@ -161,7 +161,10 @@ function normalizeIcon(raw: unknown): Record<string, unknown> | null {
   }
   if (icon.type === 'image') {
     const url = icon.url;
-    if (typeof url !== 'string' || !/^data:image\/[a-z0-9.+-]+;base64,/i.test(url)) {
+    if (
+      typeof url !== 'string' ||
+      !/^data:image\/[a-z0-9.+-]+;base64,/i.test(url)
+    ) {
       throw new Error(
         'image icon needs "url" as a data URL (data:image/png;base64,...)'
       );
@@ -325,8 +328,12 @@ export function buildEclipsesTools(
     [],
     async () => {
       const root = await data.loadOrEmpty(workspaceId, workspaceId);
-      const pages = pagesOf(root).map(p => p.toJSON() as Record<string, unknown>);
-      const titles = new Map(pages.map(p => [String(p.id), String(p.title ?? '')]));
+      const pages = pagesOf(root).map(
+        p => p.toJSON() as Record<string, unknown>
+      );
+      const titles = new Map(
+        pages.map(p => [String(p.id), String(p.title ?? '')])
+      );
       const tags = tagOptionsOf(root);
       const tagNames = new Map(tags.map(t => [t.id, t.value]));
       const icons = new Map(
@@ -447,7 +454,8 @@ export function buildEclipsesTools(
       const doc = await data.load(workspaceId, docId);
       if (!doc) throw new Error(`Document ${docId} not found`);
       let value: unknown = docToJSON(doc);
-      for (const segment of (args.path as (string | number)[] | undefined) ?? []) {
+      for (const segment of (args.path as (string | number)[] | undefined) ??
+        []) {
         if (value === null || typeof value !== 'object') {
           throw new Error(`path segment "${segment}" not found`);
         }
@@ -551,20 +559,26 @@ export function buildEclipsesTools(
     ['folder_id'],
     async args => {
       const id = str(args, 'folder_id')!;
-      const removed = await data.mutate(workspaceId, foldersDoc, userId, doc => {
-        const rows = tableRows(doc) as FolderRow[];
-        const root = rows.find(row => row.id === id);
-        if (!root || root.type !== 'folder') throw new Error('Folder not found');
-        const stack = [root];
-        let count = 0;
-        while (stack.length) {
-          const current = stack.pop()!;
-          stack.push(...rows.filter(row => row.parentId === current.id));
-          tableDelete(doc, current.id, 'id');
-          count++;
+      const removed = await data.mutate(
+        workspaceId,
+        foldersDoc,
+        userId,
+        doc => {
+          const rows = tableRows(doc) as FolderRow[];
+          const root = rows.find(row => row.id === id);
+          if (!root || root.type !== 'folder')
+            throw new Error('Folder not found');
+          const stack = [root];
+          let count = 0;
+          while (stack.length) {
+            const current = stack.pop()!;
+            stack.push(...rows.filter(row => row.parentId === current.id));
+            tableDelete(doc, current.id, 'id');
+            count++;
+          }
+          return count;
         }
-        return count;
-      });
+      );
       return { success: true, removed_nodes: removed };
     },
     'write'
@@ -687,18 +701,23 @@ export function buildEclipsesTools(
       const nodeId = str(args, 'node_id', false);
       const folderId = str(args, 'folder_id', false);
       const targetId = str(args, 'target_id', false);
-      const removed = await data.mutate(workspaceId, foldersDoc, userId, doc => {
-        const rows = tableRows(doc) as FolderRow[];
-        const links = rows.filter(
-          row =>
-            row.type !== 'folder' &&
-            (nodeId
-              ? row.id === nodeId
-              : row.parentId === folderId && row.data === targetId)
-        );
-        links.forEach(link => tableDelete(doc, link.id, 'id'));
-        return links.length;
-      });
+      const removed = await data.mutate(
+        workspaceId,
+        foldersDoc,
+        userId,
+        doc => {
+          const rows = tableRows(doc) as FolderRow[];
+          const links = rows.filter(
+            row =>
+              row.type !== 'folder' &&
+              (nodeId
+                ? row.id === nodeId
+                : row.parentId === folderId && row.data === targetId)
+          );
+          links.forEach(link => tableDelete(doc, link.id, 'id'));
+          return links.length;
+        }
+      );
       if (!removed) throw new Error('Link not found');
       return { success: true, removed };
     },
@@ -715,8 +734,7 @@ export function buildEclipsesTools(
       target_type: { type: 'string', enum: ICON_TARGETS },
       target_id: {
         type: 'string',
-        description:
-          'Document ID, folder node ID, tag ID or collection ID.',
+        description: 'Document ID, folder node ID, tag ID or collection ID.',
       },
       icon: iconSchema,
     },
@@ -724,7 +742,9 @@ export function buildEclipsesTools(
     async args => {
       const type = str(args, 'target_type')!;
       if (!ICON_TARGETS.includes(type)) {
-        throw new Error(`target_type must be one of: ${ICON_TARGETS.join(', ')}`);
+        throw new Error(
+          `target_type must be one of: ${ICON_TARGETS.join(', ')}`
+        );
       }
       const key = `${type}:${str(args, 'target_id')!}`;
       const icon = normalizeIcon(args.icon);
@@ -828,10 +848,7 @@ export function buildEclipsesTools(
             tags instanceof Y.Array ? tags.toArray() : []
           ) as string[];
           if (current.includes(id)) {
-            page.set(
-              'tags',
-              toShared(current.filter(tag => tag !== id))
-            );
+            page.set('tags', toShared(current.filter(tag => tag !== id)));
           }
         }
       });
@@ -1014,7 +1031,7 @@ export function buildEclipsesTools(
   define(
     'raw_patch_doc',
     'Patch Raw Document',
-    'Low-level edit of any stored Yjs document, for anything without a dedicated tool. Read the document with raw_get_doc first. Each operation has "op" and "path" (top-level type name, then keys and array indexes): "set" (key in a map, or index in an array) with "value"; "delete" (a key or an index); "insert" into an array ("values", optional "index") or into a text ("value", optional "index"); "remove" from an array or a text ("index", "length"); "text" replaces a whole text with "value". With "as":"y", objects and arrays in the value become shared maps and arrays, and {"$text":"..."} becomes a shared text; this is what page blocks and the workspace meta use. A wrong edit can break a page, so change only what you have read.',
+    'Low-level edit of any stored Yjs document, for anything without a dedicated tool. Read the document with raw_get_doc first. Each operation has "op" and "path" (top-level type name, then keys and array indexes): "set" (key in a map, or index in an array) with "value"; "delete" (a key or an index); "insert" into an array ("values", optional "index") or into a text ("value", optional "index", optional "attributes" for formatting, e.g. {"reference":{"type":"LinkedPage","pageId":"<doc id>"}} with value " " for a link to a page); "remove" from an array or a text ("index", "length"); "text" replaces a whole text with "value". With "as":"y", objects and arrays in the value become shared maps and arrays, and {"$text":"..."} becomes a shared text; this is what page blocks and the workspace meta use. A wrong edit can break a page, so change only what you have read.',
     {
       doc_id: { type: 'string' },
       operations: { type: 'array', items: { type: 'object' }, minItems: 1 },

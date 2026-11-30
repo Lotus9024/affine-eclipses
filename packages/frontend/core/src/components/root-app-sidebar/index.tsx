@@ -21,6 +21,7 @@ import type { Store } from '@blocksuite/affine/store';
 import {
   AiOutlineIcon,
   AllDocsIcon,
+  FolderIcon,
   ImportIcon,
   JournalIcon,
   SettingsIcon,
@@ -84,6 +85,19 @@ const AllDocsButton = () => {
       <span data-testid="all-pages">
         {t['com.affine.workspaceSubPath.all']()}
       </span>
+    </MenuLinkItem>
+  );
+};
+
+const FilesButton = () => {
+  const workbench = useService(WorkbenchService).workbench;
+  const filesActive = useLiveData(
+    workbench.location$.selector(location => location.pathname === '/files')
+  );
+
+  return (
+    <MenuLinkItem icon={<FolderIcon />} active={filesActive} to={'/files'}>
+      <span data-testid="eclipses-files">Arquivos</span>
     </MenuLinkItem>
   );
 };
@@ -212,6 +226,7 @@ export const RootAppSidebar = memo((): ReactElement => {
           <AddPageButton />
         </div>
         <AllDocsButton />
+        <FilesButton />
         <AppSidebarJournalButton />
         {sessionStatus === 'authenticated' && <NotificationButton />}
         <AIChatButton />

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { McpAccessMode, PrismaClient } from '@prisma/client';
 import z from 'zod/v3';
 
+import { URLHelper } from '../../../base';
 import { DocReader, DocWriter } from '../../../core/doc';
 import { PermissionAccess } from '../../../core/permission';
 import { WorkspaceBlobStorage } from '../../../core/storage';
@@ -109,7 +110,8 @@ export class WorkspaceMcpProvider {
     private readonly db: PrismaClient,
     private readonly data: WorkspaceMcpData,
     private readonly models: Models,
-    private readonly blobs: WorkspaceBlobStorage
+    private readonly blobs: WorkspaceBlobStorage,
+    private readonly url: URLHelper
   ) {}
 
   async for(
@@ -490,6 +492,7 @@ export class WorkspaceMcpProvider {
         ...eclipses,
         models: this.models,
         blobs: this.blobs,
+        link: path => this.url.link(path),
       })
     );
 

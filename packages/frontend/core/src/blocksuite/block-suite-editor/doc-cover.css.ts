@@ -39,6 +39,10 @@ export const coverActions = style({
     [`${cover}:hover &, ${cover}:focus-within &`]: {
       opacity: 1,
     },
+    // keep the buttons while the library picker is open
+    '&:has([data-open="true"])': {
+      opacity: 1,
+    },
   },
   '@media': {
     '(hover: none)': {
@@ -76,6 +80,9 @@ export const addCoverRow = style({
   paddingLeft: 'var(--affine-editor-side-padding, 24px)',
   paddingRight: 'var(--affine-editor-side-padding, 24px)',
   paddingTop: 12,
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: 4,
   '@media': {
     '(max-width: 640px)': {
       paddingLeft: 24,
@@ -101,6 +108,9 @@ export const addCoverButton = style({
       opacity: 1,
       outline: `2px solid ${cssVarV2.button.primary}`,
     },
+    '&[data-open="true"]': {
+      opacity: 1,
+    },
   },
   '@media': {
     '(hover: none)': {
@@ -122,4 +132,90 @@ globalStyle(`${cover} + .doc-icon-container[data-has-icon="true"]`, {
   marginTop: -54,
   position: 'relative',
   zIndex: 1,
+});
+
+// library picker ("Da biblioteca")
+export const picker = style({
+  width: 360,
+  maxWidth: 'calc(100vw - 32px)',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8,
+});
+
+export const pickerSearch = style({
+  boxSizing: 'border-box',
+  width: '100%',
+  height: 32,
+  padding: '0 10px',
+  borderRadius: 6,
+  border: `1px solid ${cssVarV2.layer.insideBorder.border}`,
+  backgroundColor: cssVarV2.layer.background.primary,
+  color: cssVarV2.text.primary,
+  fontSize: 14,
+  outline: 'none',
+  selectors: {
+    '&:focus': {
+      borderColor: cssVarV2.button.primary,
+    },
+  },
+});
+
+export const pickerGrid = style({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(3, 1fr)',
+  gap: 6,
+  maxHeight: 300,
+  overflowY: 'auto',
+  WebkitOverflowScrolling: 'touch',
+  '@media': {
+    '(max-width: 640px)': {
+      gridTemplateColumns: 'repeat(2, 1fr)',
+      maxHeight: '50vh',
+    },
+  },
+});
+
+export const pickerEmpty = style({
+  padding: '16px 8px',
+  textAlign: 'center',
+  fontSize: 13,
+  color: cssVarV2.text.secondary,
+});
+
+export const thumb = style({
+  all: 'unset',
+  boxSizing: 'border-box',
+  cursor: 'pointer',
+  aspectRatio: '16 / 10',
+  borderRadius: 6,
+  overflow: 'hidden',
+  backgroundColor: cssVarV2.layer.background.secondary,
+  border: '2px solid transparent',
+  selectors: {
+    '&:hover': {
+      borderColor: cssVarV2.layer.insideBorder.border,
+    },
+    '&:focus-visible': {
+      borderColor: cssVarV2.button.primary,
+    },
+    '&[data-active="true"]': {
+      borderColor: cssVarV2.button.primary,
+    },
+  },
+});
+
+export const thumbImage = style({
+  width: '100%',
+  height: '100%',
+  objectFit: 'cover',
+  display: 'block',
+  pointerEvents: 'none',
+  userSelect: 'none',
+});
+
+export const thumbPlaceholder = style({
+  display: 'block',
+  width: '100%',
+  height: '100%',
 });

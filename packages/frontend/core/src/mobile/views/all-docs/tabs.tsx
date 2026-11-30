@@ -24,6 +24,10 @@ const tabs: Tab[] = [
     to: '/tag',
     label: 'Tags',
   },
+  {
+    to: '/files',
+    label: 'Arquivos',
+  },
 ];
 
 export const AllDocsTabs = () => {

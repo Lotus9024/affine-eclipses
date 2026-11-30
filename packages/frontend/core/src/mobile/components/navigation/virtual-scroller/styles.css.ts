@@ -91,3 +91,10 @@ export const tagIcon = style({
   height: 14,
   borderRadius: '50%',
 });
+
+// EclipSes: line between the top-level brand folders, with room around it
+export const brandDivider = style({
+  height: 1,
+  margin: '18px 16px',
+  backgroundColor: cssVarV2.layer.insideBorder.border,
+});
