@@ -989,6 +989,47 @@ export function buildEclipsesContentTools(
     'admin'
   );
 
+  define(
+    'set_document_cover',
+    'Set or Remove Page Cover',
+    'Sets the cover (banner across the top of a page, like in Notion) from an image data URL or a blob ID already uploaded, or removes it with remove=true.',
+    {
+      doc_id: { type: 'string' },
+      data_url: { type: 'string', description: 'data:image/...;base64,...' },
+      blob_id: { type: 'string' },
+      remove: { type: 'boolean' },
+    },
+    ['doc_id'],
+    async args => {
+      const docId = str(args, 'doc_id')!;
+      await canUpdate(docId);
+      const propertiesDoc = data.tableDocId(workspaceId, 'docProperties');
+      if (args.remove === true) {
+        await data.mutate(
+          workspaceId,
+          propertiesDoc,
+          userId,
+          doc => tableUpsert(doc, docId, { id: docId, cover: null }),
+          { create: true }
+        );
+        return { success: true, cover: null };
+      }
+      const dataUrl = str(args, 'data_url', false);
+      let key = str(args, 'blob_id', false);
+      if (dataUrl) key = (await putBlob(dataUrl)).key;
+      if (!key) throw new Error('give "data_url", "blob_id" or remove=true');
+      await data.mutate(
+        workspaceId,
+        propertiesDoc,
+        userId,
+        doc => tableUpsert(doc, docId, { id: docId, cover: key }),
+        { create: true }
+      );
+      return { success: true, blob_id: key };
+    },
+    'write'
+  );
+
   // ---------------------------------------------------------- collections ---
 
   const collectionsOf = (doc: Y.Doc) => {
