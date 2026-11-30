@@ -1,0 +1,42 @@
+name: EclipSes - build web
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [eclipses]
+    paths:
+      - 'packages/frontend/**'
+      - 'packages/common/**'
+      - 'blocksuite/**'
+      - '.github/workflows/eclipses-web.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eclipses-web
+  cancel-in-progress: true
+
+jobs:
+  build-web:
+    name: Build @affine/web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup Version
+        uses: ./.github/actions/setup-version
+        with:
+          app-version: 0.27.4
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-node
+      - name: Build Core
+        run: yarn affine @affine/web build
+        env:
+          BUILD_TYPE: stable
+      - name: Upload web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: ./packages/frontend/apps/web/dist
+          if-no-files-found: error
+          retention-days: 7
