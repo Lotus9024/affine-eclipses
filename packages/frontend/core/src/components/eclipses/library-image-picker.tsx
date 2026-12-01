@@ -1,4 +1,4 @@
-// EclipSes: image picker for the database "Imagem" column. Picks from the
+// EclipSes: file picker for the database "Imagem"/files column. Picks from the
 // media library ("Arquivos") or uploads into it, and returns the public link.
 import {
   Button,
@@ -27,9 +27,9 @@ export const LibraryImagePicker = ({
   const library = useMediaLibraryContext();
   const images = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return (library?.items ?? [])
-      .filter(isImageItem)
-      .filter(item => !term || item.name.toLowerCase().includes(term));
+    return (library?.items ?? []).filter(
+      item => !term || item.name.toLowerCase().includes(term)
+    );
   }, [library?.items, query]);
 
   const handleChange = useCallback(
@@ -75,7 +75,6 @@ export const LibraryImagePicker = ({
       <input
         ref={inputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
         style={{ display: 'none' }}
         onChange={handleChange}
       />
@@ -106,15 +105,15 @@ export const LibraryImagePicker = ({
         </Button>
       </div>
       {status === 'failed' ? (
-        <span>Não deu para enviar essa imagem.</span>
+        <span>Não deu para enviar esse arquivo.</span>
       ) : null}
       {!library ? (
         <span>A biblioteca não está disponível aqui.</span>
       ) : images.length === 0 ? (
         <span>
           {query
-            ? 'Nenhuma imagem encontrada.'
-            : 'Nenhuma imagem em Arquivos ainda.'}
+            ? 'Nenhum arquivo encontrado.'
+            : 'Nenhum arquivo em Arquivos ainda.'}
         </span>
       ) : (
         <div
@@ -142,12 +141,36 @@ export const LibraryImagePicker = ({
                 cursor: 'pointer',
               }}
             >
-              <img
-                src={item.url}
-                alt={item.name}
-                loading="lazy"
-                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-              />
+              {isImageItem(item) ? (
+                <img
+                  src={item.url}
+                  alt={item.name}
+                  loading="lazy"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
+                  }}
+                />
+              ) : (
+                <span
+                  style={{
+                    display: 'flex',
+                    width: '100%',
+                    height: '100%',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 11,
+                    lineHeight: 1.2,
+                    textAlign: 'center',
+                    wordBreak: 'break-word',
+                    overflow: 'hidden',
+                    color: cssVarV2.text.primary,
+                  }}
+                >
+                  {item.name}
+                </span>
+              )}
             </button>
           ))}
         </div>

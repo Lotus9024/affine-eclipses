@@ -9,8 +9,8 @@ import {
   ImageLibraryServiceIdentifier,
 } from '@blocksuite/affine-shared/services';
 import {
+  AttachmentIcon,
   DeleteIcon,
-  ImageIcon,
   LinkIcon,
   OpenInNewIcon,
   UploadIcon,
@@ -25,9 +25,37 @@ import { createIcon } from '../../core/utils/uni-icon.js';
 import { renderUniLit } from '../../core/utils/uni-component/index.js';
 import { imagePropertyModelConfig } from './define.js';
 
-const IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml';
+// EclipSes: the column takes any file (images, videos, PDFs, zips...), like
+// Notion's "Files & media". Images show a thumbnail, videos a preview frame,
+// anything else a chip with the file name.
+const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg|avif|bmp)$/i;
+const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv)$/i;
 
-const isImageFile = (file: File) => file.type.startsWith('image/');
+const urlPath = (url: string) => {
+  try {
+    return new URL(url, location.origin).pathname;
+  } catch {
+    return url;
+  }
+};
+
+const fileKind = (url: string): 'image' | 'video' | 'file' => {
+  if (/^data:image\//i.test(url)) return 'image';
+  const path = urlPath(url);
+  if (VIDEO_EXT.test(path)) return 'video';
+  if (IMAGE_EXT.test(path)) return 'image';
+  // links without an extension (old image links) stay images
+  return /\.[a-z0-9]{2,5}$/i.test(path) ? 'file' : 'image';
+};
+
+const fileName = (url: string) => {
+  const last = urlPath(url).split('/').filter(Boolean).pop() ?? url;
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+};
 
 const normalizeLink = (text: string) => {
   const value = text.trim();
@@ -48,12 +76,35 @@ export class ImageCell extends BaseCellRenderer<string, string> {
       align-items: center;
     }
     /* EclipSes: a readable thumbnail, like Notion */
-    affine-database-image-cell img {
+    affine-database-image-cell img,
+    affine-database-image-cell video {
       height: 28px;
       max-width: 100%;
       width: auto;
       object-fit: contain;
       border-radius: 4px;
+    }
+    affine-database-image-cell .file-cell-chip {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      max-width: 100%;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 13px;
+      color: var(--affine-text-primary-color);
+      background: var(--affine-hover-color);
+    }
+    affine-database-image-cell .file-cell-chip svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+    }
+    affine-database-image-cell .file-cell-chip span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     affine-database-image-cell .image-cell-hint {
       display: flex;
@@ -106,7 +157,7 @@ export class ImageCell extends BaseCellRenderer<string, string> {
 
   private readonly _upload = (file: File) => {
     const library = this._library;
-    if (!library || !isImageFile(file)) return;
+    if (!library) return;
     this._status = 'uploading';
     library
       .upload(file)
@@ -127,7 +178,6 @@ export class ImageCell extends BaseCellRenderer<string, string> {
   private readonly _chooseFile = () => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = IMAGE_ACCEPT;
     input.addEventListener('change', () => {
       const file = input.files?.[0];
       if (file) this._upload(file);
@@ -208,7 +258,7 @@ export class ImageCell extends BaseCellRenderer<string, string> {
               }),
               menu.action({
                 name: 'Da biblioteca',
-                prefix: ImageIcon(),
+                prefix: AttachmentIcon(),
                 hide: () => !library,
                 select: () => {
                   // after the menu closes, so its modal doesn't eat the clicks
@@ -219,7 +269,7 @@ export class ImageCell extends BaseCellRenderer<string, string> {
           }),
           menu.input({
             prefix: LinkIcon({ width: '20px', height: '20px' }),
-            placeholder: 'Colar link da imagem e Enter',
+            placeholder: 'Colar link do arquivo e Enter',
             initialValue: value?.startsWith('data:') ? '' : (value ?? ''),
             disableAutoFocus: true,
             onComplete: text => {
@@ -271,7 +321,7 @@ export class ImageCell extends BaseCellRenderer<string, string> {
   }
 
   override onPaste(e: ClipboardEvent) {
-    const file = Array.from(e.clipboardData?.files ?? []).find(isImageFile);
+    const file = e.clipboardData?.files?.[0];
     if (file && this._library) {
       e.preventDefault();
       this._upload(file);
@@ -284,7 +334,7 @@ export class ImageCell extends BaseCellRenderer<string, string> {
       !this.readonly &&
       !!this._library &&
       Array.from(e.dataTransfer?.items ?? []).some(
-        item => item.kind === 'file' && item.type.startsWith('image/')
+        item => item.kind === 'file'
       );
     this._disposables.addFromEvent(this, 'dragover', (e: DragEvent) => {
       if (!hasImage(e)) return;
@@ -300,7 +350,7 @@ export class ImageCell extends BaseCellRenderer<string, string> {
       if (!hasImage(e)) return;
       e.preventDefault();
       e.stopPropagation();
-      const file = Array.from(e.dataTransfer?.files ?? []).find(isImageFile);
+      const file = e.dataTransfer?.files?.[0];
       if (file) this._upload(file);
     });
   }
@@ -317,6 +367,21 @@ export class ImageCell extends BaseCellRenderer<string, string> {
       </div>`;
     }
     if (this.value) {
+      const kind = fileKind(this.value);
+      if (kind === 'video') {
+        return html`<video
+          src=${this.value}
+          preload="metadata"
+          muted
+          playsinline
+        ></video>`;
+      }
+      if (kind === 'file') {
+        const name = fileName(this.value);
+        return html`<div class="file-cell-chip" title=${name}>
+          ${AttachmentIcon()}<span>${name}</span>
+        </div>`;
+      }
       return html`<img src=${this.value} loading="lazy" alt="" />`;
     }
     // EclipSes: empty cell shows nothing, just a hint on hover/edit
@@ -324,7 +389,7 @@ export class ImageCell extends BaseCellRenderer<string, string> {
     return html`<div
       class="image-cell-hint ${this.isEditing$.value ? 'visible' : ''}"
     >
-      ${ImageIcon()} Adicionar imagem
+      ${AttachmentIcon()} Adicionar arquivo
     </div>`;
   }
 }
