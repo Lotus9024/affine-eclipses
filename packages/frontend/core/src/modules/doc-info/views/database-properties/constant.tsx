@@ -1,6 +1,7 @@
 import type { I18nString } from '@affine/i18n';
 import {
   CheckBoxCheckLinearIcon,
+  AttachmentIcon,
   DateTimeIcon,
   LinkIcon,
   MultiSelectIcon,
@@ -13,6 +14,7 @@ import {
 import type { DatabaseCellRendererProps } from '../../types';
 import { CheckboxCell } from './cells/checkbox';
 import { DateCell } from './cells/date';
+import { FileCell } from './cells/file';
 import { LinkCell } from './cells/link';
 import { NumberCell } from './cells/number';
 import { ProgressCell } from './cells/progress';
@@ -54,6 +56,12 @@ export const DatabaseRendererTypes = {
     Icon: SingleSelectIcon,
     Renderer: SelectCell,
     name: 'com.affine.page-properties.property.select',
+  },
+  // EclipSes: the image column takes any file ("Anexar arquivo")
+  image: {
+    Icon: AttachmentIcon,
+    Renderer: FileCell,
+    name: 'com.affine.page-properties.property.text',
   },
   'multi-select': {
     Icon: MultiSelectIcon,
