@@ -52,6 +52,21 @@ globalStyle(
   `${pageModeViewportContentBox} >:first-child:has(>[data-affine-editor-container])`,
   { display: 'table !important', minWidth: '100%' }
 );
+// EclipSes: on a narrow page (Z Fold, tablet, split screen) the table layout
+// lets a wide block (a simple table, a code line) widen the whole page, so the
+// text runs past the right edge and is cut off. Keep the page as wide as the
+// screen there; the wide block scrolls sideways by itself.
+globalStyle(
+  `${pageModeViewportContentBox} >:first-child:has(>[data-affine-editor-container])`,
+  {
+    '@container': {
+      'viewport (width < 1000px)': {
+        display: 'block !important',
+        width: '100%',
+      },
+    },
+  }
+);
 globalStyle(
   `${pageModeViewportContentBox} >:first-child:has(>[data-affine-editor-container].full-screen)`,
   { display: 'block !important', width: '100%', minWidth: '100%' }

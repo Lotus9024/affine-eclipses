@@ -1,3 +1,4 @@
+import { startsWithSidebarDrawer } from '@affine/core/utils/eclipses-layout';
 import { Entity, LiveData } from '@toeverything/infra';
 import { map } from 'rxjs';
 
@@ -11,6 +12,11 @@ enum APP_SIDEBAR_STATE {
 export class AppSidebar extends Entity {
   constructor(private readonly appSidebarState: AppSidebarState) {
     super();
+    // EclipSes: a narrow page (Z Fold, tablet) opens with the sidebar drawer
+    // closed, so the page shows at once instead of a sidebar that slides away
+    if (this.smallScreenMode$.value) {
+      this.appSidebarState.set(APP_SIDEBAR_STATE.OPEN, false);
+    }
   }
 
   /**
@@ -44,7 +50,7 @@ export class AppSidebar extends Entity {
   /**
    * small screen mode, will disable hover effect
    */
-  smallScreenMode$ = new LiveData<boolean>(false);
+  smallScreenMode$ = new LiveData<boolean>(startsWithSidebarDrawer());
   resizing$ = new LiveData<boolean>(false);
 
   getCachedAppSidebarOpenState = () => {

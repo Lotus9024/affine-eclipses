@@ -103,7 +103,14 @@ function getHTMLPluginOptions(BUILD_CONFIG: BUILD_CONFIG_TYPE) {
     PRECONNECT: cdnOrigin
       ? `<link rel="preconnect" href="${cdnOrigin}" />`
       : '',
-    VIEWPORT_FIT: BUILD_CONFIG.isMobileEdition ? 'cover' : 'auto',
+    // EclipSes: the desktop app on a touch screen (Z Fold, tablet): the
+    // on-screen keyboard shrinks the page instead of covering its bottom, so
+    // the line being typed and the bottom of dialogs stay visible. The mobile
+    // app handles the keyboard itself. (Rides on VIEWPORT_FIT so the template
+    // keeps working with an older config.)
+    VIEWPORT_FIT: BUILD_CONFIG.isMobileEdition
+      ? 'cover'
+      : 'auto, interactive-widget=resizes-content',
   };
 
   return {

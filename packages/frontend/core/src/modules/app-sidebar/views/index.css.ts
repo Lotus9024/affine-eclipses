@@ -80,27 +80,32 @@ export const navBodyStyle = style({
   flexDirection: 'column',
   rowGap: '4px',
 });
+// EclipSes: the mask keeps its size and fades both ways (it used to shrink to
+// nothing at once when the drawer closed, so it never faded out)
 export const sidebarFloatMaskStyle = style({
-  transition: 'opacity .15s',
+  transition: 'opacity 200ms cubic-bezier(0.2, 0, 0, 1), visibility 0s 200ms',
   opacity: 0,
+  visibility: 'hidden',
   pointerEvents: 'none',
   position: 'fixed',
-  top: 0,
-  left: 0,
-  right: '100%',
-  bottom: 0,
+  inset: 0,
+  zIndex: 3,
   background: cssVarV2('layer/background/modal'),
+  touchAction: 'none',
   selectors: {
     '&[data-open="true"][data-is-floating="true"]': {
       opacity: 1,
+      visibility: 'visible',
       pointerEvents: 'auto',
-      right: '0',
-      zIndex: 3,
+      transition: 'opacity 200ms cubic-bezier(0.2, 0, 0, 1), visibility 0s',
     },
   },
   '@media': {
     print: {
       display: 'none',
+    },
+    '(prefers-reduced-motion: reduce)': {
+      transition: 'none',
     },
   },
 });

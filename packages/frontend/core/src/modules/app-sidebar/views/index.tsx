@@ -90,6 +90,21 @@ export function AppSidebar({ children }: PropsWithChildren) {
     appSidebarService.setOpen(false);
   }, [appSidebarService]);
 
+  // EclipSes: like Notion on a tablet, opening a page from the drawer closes it
+  useEffect(() => {
+    if (sidebarState !== 'floating-with-mask') return;
+    const start = workbenchService.location$.value;
+    const sub = workbenchService.location$.subscribe(location => {
+      if (
+        location.pathname !== start.pathname ||
+        location.search !== start.search
+      ) {
+        appSidebarService.setOpen(false);
+      }
+    });
+    return () => sub.unsubscribe();
+  }, [appSidebarService, sidebarState, workbenchService]);
+
   useEffect(() => {
     if (sidebarState !== 'floating' || resizing) {
       return;

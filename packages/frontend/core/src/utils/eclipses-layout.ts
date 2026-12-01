@@ -109,3 +109,24 @@ export function syncEclipsesLayout(current: Layout): boolean {
   }
   return true;
 }
+
+// Like Notion on a tablet or an opened Z Fold: a touch screen keeps the desktop
+// sidebar as a drawer over the page until the page is really wide (portrait
+// Fold ~884px gets the drawer, landscape ~1104px keeps it docked). Computers
+// keep AFFiNE's own breakpoint.
+const TOUCH_SIDEBAR_DRAWER_BELOW = 1024;
+const SIDEBAR_DRAWER_BELOW = 768;
+
+/** Width under which the desktop sidebar floats over the page as a drawer */
+export function sidebarDrawerBelow() {
+  return isPhoneDevice() ? TOUCH_SIDEBAR_DRAWER_BELOW : SIDEBAR_DRAWER_BELOW;
+}
+
+/** Whether the desktop sidebar starts as a drawer (read before first render) */
+export function startsWithSidebarDrawer() {
+  if (typeof window === 'undefined') return false;
+  if (BUILD_CONFIG.isElectron || BUILD_CONFIG.isMobileEdition) return false;
+  return document.body
+    ? document.body.clientWidth < sidebarDrawerBelow()
+    : window.innerWidth < sidebarDrawerBelow();
+}

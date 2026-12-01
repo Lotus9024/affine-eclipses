@@ -1,6 +1,7 @@
 import { observeResize } from '@affine/component';
 import { AppSidebarService } from '@affine/core/modules/app-sidebar';
 import { WorkbenchService } from '@affine/core/modules/workbench';
+import { sidebarDrawerBelow } from '@affine/core/utils/eclipses-layout';
 import { useService } from '@toeverything/infra';
 import { useCallback, useEffect, useRef } from 'react';
 
@@ -23,6 +24,8 @@ export const useResponsiveSidebar = (
   const handleFloatSidebar = useCallback(
     (float: boolean) => {
       appSidebarService.sidebar.setSmallScreenMode(float);
+      // entering drawer mode: start closed, the drawer must not cover the page
+      if (float) appSidebarService.sidebar.setOpen(false);
     },
     [appSidebarService.sidebar]
   );
@@ -36,6 +39,17 @@ export const useResponsiveSidebar = (
     }
 
     OBSERVED = true;
+    // EclipSes: touch screens use a wider breakpoint (see eclipses-layout)
+    const threshold = Math.max(floatThreshold, sidebarDrawerBelow());
+    // EclipSes: the first size counts too (the app may open narrow). The
+    // observer below may not report it: body can be observed already.
+    if (!BUILD_CONFIG.isMobileEdition && previousWidthRef.current === null) {
+      const width = document.body.clientWidth;
+      previousWidthRef.current = width;
+      if (!BUILD_CONFIG.isElectron && width < threshold) {
+        handleFloatSidebar(true);
+      }
+    }
     const unobserve = observeResize(document.body, entry => {
       if (BUILD_CONFIG.isMobileEdition) {
         return;
@@ -55,10 +69,10 @@ export const useResponsiveSidebar = (
       }
 
       if (!BUILD_CONFIG.isElectron) {
-        if (width >= floatThreshold && previousWidth < floatThreshold) {
+        if (width >= threshold && previousWidth < threshold) {
           handleFloatSidebar(false);
         }
-        if (width <= floatThreshold && previousWidth > floatThreshold) {
+        if (width < threshold && previousWidth >= threshold) {
           handleFloatSidebar(true);
         }
       }

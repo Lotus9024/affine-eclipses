@@ -1,4 +1,5 @@
 import '@affine/core/components/eclipses/notion-database.css';
+import '@affine/core/components/eclipses/touch-shell.css';
 import { uniReactRoot } from '@affine/component';
 import { AiLoginRequiredModal } from '@affine/core/components/affine/auth/ai-login-required';
 import { useResponsiveSidebar } from '@affine/core/components/hooks/use-responsive-siedebar';

@@ -30,6 +30,9 @@ export const SidebarSwitch = ({
     if (preventHovering || open) {
       return;
     }
+    // EclipSes: a tap also fires mouseenter; on a touch screen the peek-on-hover
+    // sidebar would flash before the real one opens
+    if (window.matchMedia?.('(hover: none)').matches) return;
     appSidebarService.setHovering(true);
   }, [appSidebarService, open, preventHovering]);
 
