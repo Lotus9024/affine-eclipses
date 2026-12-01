@@ -7,6 +7,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   type EmitterClient,
   EmitterRequestError,
+  type EmitterTransaction,
   type SummaryResponse,
 } from './emitter-client';
 import { noteAad } from './field-crypto';
@@ -31,6 +32,7 @@ import {
 } from './store';
 import { decodeCursor, encodeCursor, mergePages } from './transactions';
 import { EclipsesAccountingWorker } from './worker';
+import { monthRange, renderWithdrawalsPdf } from './withdrawals-pdf';
 import { buildZip } from './zip';
 
 const PREVIEW_TTL_MS = 15 * 60_000;
@@ -570,5 +572,67 @@ export class EclipsesAccountingService {
       filename: `NFSe-${month}-${emitter.settings.environment.toLowerCase()}.zip`,
       data: buildZip(files),
     };
+  }
+
+  /**
+   * PDF com as retiradas de sócio do mês das três empresas. Nunca sai parcial: se uma empresa não
+   * responde, devolve erro em vez de um total errado.
+   */
+  async withdrawalsPdf(month: unknown) {
+    if (!isMonth(month) || month > new Date().toISOString().slice(0, 7))
+      throw new AccountingError('INVALID_MONTH', 'Informe o mês como AAAA-MM.');
+    const clients = this.runtime.clients();
+    const range = monthRange(month);
+    const companies = await Promise.all(
+      COMPANIES.map(async company => {
+        const client = clients[company];
+        if (!client)
+          throw new AccountingError(
+            'UNAVAILABLE',
+            `${COMPANY_LABEL[company]} não está configurada.`,
+            503
+          );
+        const items: EmitterTransaction[] = [];
+        let cursor: string | null = null;
+        try {
+          for (let page = 0; page < 50; page++) {
+            const result = await client.transactions({
+              from: range.from,
+              to: range.to,
+              kind: 'PARTNER_WITHDRAWAL',
+              limit: 200,
+              cursor,
+            });
+            items.push(
+              ...result.items.filter(item => item.kind === 'PARTNER_WITHDRAWAL')
+            );
+            cursor = result.nextCursor;
+            if (!cursor) break;
+          }
+        } catch (error) {
+          this.logger.warn(
+            `withdrawals ${company} failed: ${error instanceof EmitterRequestError ? (error.code ?? error.reason) : String(error)}`
+          );
+          throw new AccountingError(
+            'UNAVAILABLE',
+            `Sem resposta da ${COMPANY_LABEL[company]}. Tente de novo em instantes.`,
+            503
+          );
+        }
+        if (cursor)
+          throw new AccountingError(
+            'UNAVAILABLE',
+            `Retiradas demais na ${COMPANY_LABEL[company]} para um PDF.`,
+            503
+          );
+        return { company, items };
+      })
+    );
+    const data = await renderWithdrawalsPdf({
+      month,
+      generatedAt: new Date(),
+      companies,
+    });
+    return { filename: `Retiradas-de-socio-${month}.pdf`, data };
   }
 }

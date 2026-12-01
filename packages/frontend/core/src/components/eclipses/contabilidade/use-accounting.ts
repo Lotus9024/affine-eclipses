@@ -321,6 +321,11 @@ export const useAccountingApi = () => {
           `/notes/xml?month=${encodeURIComponent(month)}`,
           `NFSe-${month}.zip`
         ),
+      downloadWithdrawals: (month: string) =>
+        download(
+          `/withdrawals/pdf?month=${encodeURIComponent(month)}`,
+          `Retiradas-de-socio-${month}.pdf`
+        ),
     }),
     [download, request]
   );

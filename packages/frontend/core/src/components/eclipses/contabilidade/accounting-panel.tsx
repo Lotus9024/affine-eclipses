@@ -180,6 +180,7 @@ const NotesSection = ({
           />
           <Button
             disabled={!month || downloading !== null}
+            title={month ? undefined : 'Escolha o mês'}
             loading={downloading === 'zip'}
             onClick={() => {
               run('zip', () => api.downloadMonth(month)).catch(() => undefined);
@@ -187,6 +188,21 @@ const NotesSection = ({
           >
             XMLs do mês (ZIP)
           </Button>
+          <Tooltip content={month ? undefined : 'Escolha o mês'}>
+            <span>
+              <Button
+                disabled={!month || downloading !== null}
+                loading={downloading === 'withdrawals'}
+                onClick={() => {
+                  run('withdrawals', () =>
+                    api.downloadWithdrawals(month)
+                  ).catch(() => undefined);
+                }}
+              >
+                Baixar PDF de retiradas
+              </Button>
+            </span>
+          </Tooltip>
         </div>
       </div>
       {error && <span className={styles.error}>{error}</span>}

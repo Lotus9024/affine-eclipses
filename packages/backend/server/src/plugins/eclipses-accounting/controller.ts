@@ -235,6 +235,22 @@ export class EclipsesAccountingController {
     });
   }
 
+  @Get('/withdrawals/pdf')
+  async withdrawalsPdf(
+    @CurrentUser() user: CurrentUser,
+    @Param('workspaceId') workspaceId: string,
+    @Query('month') month: string,
+    @Res() res: Response
+  ) {
+    await this.assertOwner(user, workspaceId);
+    const result = await this.run(res, () =>
+      this.service.withdrawalsPdf(month)
+    );
+    if ('error' in result) return res.json(result);
+    this.logger.log(`withdrawals pdf ${month} downloaded by ${user.id}`);
+    return this.send(res, result, 'application/pdf');
+  }
+
   // antes de `/notes/:noteId/xml` para `xml` não virar um id
   @Get('/notes/xml')
   async monthZip(
