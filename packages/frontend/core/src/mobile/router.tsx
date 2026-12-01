@@ -51,7 +51,12 @@ export const topLevelRoutes = [
       },
       {
         path: '/auth/:authType',
-        lazy: () => import('./pages/auth'),
+        // EclipSes: the mobile placeholder only printed "/auth/*"; reuse the
+        // real auth pages (change/set password, verify e-mail…)
+        lazy: () =>
+          import(
+            /* webpackChunkName: "auth" */ '@affine/core/desktop/pages/auth/auth'
+          ),
       },
       {
         path: '/sign-in',
