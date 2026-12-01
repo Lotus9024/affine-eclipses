@@ -72,46 +72,40 @@ export const block = style({
   display: 'flex',
   flexDirection: 'column',
   minWidth: 0,
+  // no frame around each employee: just room between them
   selectors: {
-    '&[data-framed="true"]': {
-      padding: '16px 20px',
-      borderRadius: 14,
-      border: `1px solid ${line}`,
-    },
-  },
-  '@media': {
-    [mobile]: {
-      selectors: { '&[data-framed="true"]': { padding: 14 } },
-    },
+    '&[data-framed="true"]': { padding: '8px 0 20px' },
   },
 });
 
 export const head = style({
   display: 'flex',
   alignItems: 'center',
-  gap: 14,
+  gap: 20,
   minWidth: 0,
   cursor: 'pointer',
   userSelect: 'none',
   WebkitTapHighlightColor: 'transparent',
-  '@media': { [mobile]: { gap: 12 } },
+  '@media': { [mobile]: { gap: 14 } },
 });
 
 export const photo = style({
-  width: 52,
-  height: 52,
-  borderRadius: 12,
+  width: 84,
+  height: 84,
+  borderRadius: 18,
   objectFit: 'cover',
   flexShrink: 0,
   background: cssVarV2('layer/background/secondary'),
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  fontSize: 19,
+  fontSize: 30,
   fontWeight: 600,
   color: secondary,
   overflow: 'hidden',
-  '@media': { [mobile]: { width: 46, height: 46, fontSize: 17 } },
+  '@media': {
+    [mobile]: { width: 64, height: 64, fontSize: 24, borderRadius: 14 },
+  },
 });
 
 export const headText = style({
@@ -123,40 +117,42 @@ export const headText = style({
 });
 
 export const name = style({
-  fontSize: 20,
-  fontWeight: 600,
-  lineHeight: '26px',
+  fontSize: 30,
+  fontWeight: 700,
+  lineHeight: '38px',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
-  '@media': { [mobile]: { fontSize: 18, lineHeight: '24px' } },
+  '@media': { [mobile]: { fontSize: 24, lineHeight: '30px' } },
 });
 
 export const date = style({
-  fontSize: 13,
+  fontSize: 16,
   color: secondary,
 });
 
 export const headActions = style({
   display: 'flex',
   alignItems: 'center',
-  gap: 2,
+  gap: 6,
   flexShrink: 0,
 });
+// bigger "⋯" next to the chevron
+globalStyle(`${headActions} svg`, { width: 24, height: 24 });
 
 export const chevron = style({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  width: 26,
-  height: 26,
+  width: 36,
+  height: 36,
   padding: 0,
   border: 'none',
-  borderRadius: 6,
+  borderRadius: 8,
   background: 'transparent',
   color: tertiary,
   cursor: 'pointer',
-  fontSize: 20,
+  fontSize: 28,
   flexShrink: 0,
   transition: 'transform .18s ease',
   selectors: {
