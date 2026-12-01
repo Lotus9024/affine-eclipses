@@ -479,6 +479,9 @@ export class MobileShellDataProjection extends Service {
     let permission$ = this.readPermissions.get(id);
     if (!permission$) {
       permission$ = this.guard.can$('Doc_Read', id);
+      // EclipSes: can$ only reads the cache; members (not admins) need the
+      // permission loaded from the server, or the row stays "Loading..."
+      this.guard.revalidateCan('Doc_Read', id);
       this.readPermissions.set(id, permission$);
     }
     return permission$;
@@ -488,6 +491,9 @@ export class MobileShellDataProjection extends Service {
     let permission$ = this.updatePermissions.get(id);
     if (!permission$) {
       permission$ = this.guard.can$('Doc_Update', id);
+      // EclipSes: can$ only reads the cache; members (not admins) need the
+      // permission loaded from the server, or the row stays "Loading..."
+      this.guard.revalidateCan('Doc_Update', id);
       this.updatePermissions.set(id, permission$);
     }
     return permission$;
