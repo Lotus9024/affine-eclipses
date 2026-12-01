@@ -180,7 +180,17 @@ function getRspackBundleConfigs(pkg: Package): MultiRspackOptions {
     }
     case '@affine/server': {
       return [
-        createRspackNodeTargetConfig(pkg, pkg.srcPath.join('index.ts').value),
+        createRspackNodeTargetConfig(pkg, pkg.srcPath.join('index.ts').value, {
+          // EclipSes: the deploy reuses the official image's node_modules, which
+          // has no pdf-lib (DANFSe of the accounting plugin): bundle it in
+          bundleDependencies: [
+            'pdf-lib',
+            '@pdf-lib/standard-fonts',
+            '@pdf-lib/upng',
+            'pako',
+            'tslib',
+          ],
+        }),
       ] as MultiRspackOptions;
     }
     case '@affine/reader': {
