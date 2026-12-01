@@ -159,3 +159,36 @@ export const error = style({
   fontSize: 12,
   color: cssVarV2('status/error'),
 });
+
+/** small "IA" tag next to an AI employee's name */
+export const aiBadge = style({
+  display: 'inline-flex',
+  alignItems: 'center',
+  flexShrink: 0,
+  height: 16,
+  padding: '0 5px',
+  borderRadius: 4,
+  fontSize: 10,
+  fontWeight: 700,
+  lineHeight: '16px',
+  letterSpacing: '0.04em',
+  verticalAlign: 'middle',
+  color: cssVarV2('button/primary'),
+  background: `color-mix(in srgb, ${cssVarV2('button/primary')} 14%, transparent)`,
+  selectors: {
+    '&[data-size="large"]': {
+      height: 20,
+      padding: '0 7px',
+      fontSize: 12,
+      lineHeight: '20px',
+      borderRadius: 5,
+    },
+  },
+});
+
+export const switchRow = style({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 12,
+});

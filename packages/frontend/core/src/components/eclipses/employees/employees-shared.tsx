@@ -23,6 +23,17 @@ const PHOTO_SIZE = 256;
 /** clears an optional field in the workspace DB (undefined is ignored) */
 export const EMPTY = null as unknown as undefined;
 
+/** "IA" tag shown next to the name of an AI employee */
+export const AiBadge = ({ large }: { large?: boolean }) => (
+  <span
+    className={styles.aiBadge}
+    data-size={large ? 'large' : undefined}
+    title="Funcionário de IA"
+  >
+    IA
+  </span>
+);
+
 /** Reads an image and crops it to a square PNG data URL (cover, centered) */
 export async function toPhotoDataUrl(image: Blob): Promise<string> {
   const bitmap = await createImageBitmap(image);

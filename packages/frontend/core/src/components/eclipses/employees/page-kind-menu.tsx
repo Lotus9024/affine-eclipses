@@ -1,5 +1,6 @@
 // EclipSes: "Tipo de página" in the page's "⋯" menu (only for managers):
-// Normal, Funcionários or Pendências.
+// Normal, Funcionários, Pendências or Pendência (one ticket page; new
+// pendências get it automatically).
 import { MenuItem, MenuSub } from '@affine/component';
 import { WorkspaceDBService } from '@affine/core/modules/db';
 import { DoneIcon, PageIcon } from '@blocksuite/icons/rc';
@@ -11,6 +12,7 @@ const KINDS: { kind: string | null; label: string }[] = [
   { kind: null, label: 'Normal' },
   { kind: 'employees', label: 'Funcionários' },
   { kind: 'pendencias', label: 'Pendências' },
+  { kind: 'pendencia', label: 'Pendência' },
 ];
 
 export const PageKindMenu = ({ docId }: { docId: string }) => {

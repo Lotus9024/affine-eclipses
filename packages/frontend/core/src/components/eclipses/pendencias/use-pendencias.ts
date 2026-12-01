@@ -199,12 +199,22 @@ export function usePendencyBoard(doc: Store | undefined | null) {
       const client = findColumn(columns, ['usuario', 'cliente']);
       const created: string[] = [];
       doc.transact(() => {
+        // a row with a ticket page links it through its title
+        const reference = {
+          type: 'LinkedPage',
+          pageId: draft.docRefId,
+        };
+        const delta: unknown = [{ insert: ' ', attributes: { reference } }];
+        const text = draft.docRefId
+          ? new Text(delta as ConstructorParameters<typeof Text>[0])
+          : new Text(draft.title);
         const rowId = doc.addBlock(
           'affine:paragraph',
-          { text: new Text(draft.title) },
+          { text },
           board.model,
           0
         );
+        created.push(rowId);
         const set = (column: Column | undefined, value: unknown) => {
           if (!column || value === undefined || value === '') return;
           updateCell(board.model, rowId, {
@@ -245,6 +255,8 @@ export function usePendencyBoard(doc: Store | undefined | null) {
 
 export type PendencyDraft = {
   title: string;
+  /** the ticket page of the row (its title becomes a link to it) */
+  docRefId?: string;
   client?: string;
   statusId?: string;
   urgencyId?: string;

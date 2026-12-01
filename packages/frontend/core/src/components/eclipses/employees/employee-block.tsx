@@ -1,6 +1,7 @@
 // EclipSes: one employee's block, used on the "Funcionários" page and on the
 // employee's own page — header (photo, name, today), 3 small cards (clock,
 // hours, % of the goal), the day's Agenda and a short Expediente summary.
+// An AI employee only shows the Agenda (no clock, hours, goal or shift).
 import {
   Button,
   Checkbox,
@@ -38,7 +39,7 @@ import {
 } from './employee-entry-dialog';
 import { Collapse, CollapseButton } from './employee-pickers';
 import { EmployeeTaskDialog, type TaskDraft } from './employee-task-dialog';
-import { EmployeePhoto } from './employees-shared';
+import { AiBadge, EmployeePhoto } from './employees-shared';
 import {
   checkId,
   cycleSummary,
@@ -365,7 +366,8 @@ export const EmployeeBlock = ({
   const [editing, setEditing] = useState<EmployeeTimeEntry | null>(null);
   const [config, setConfig] = useState(false);
   // the shift settings live only on "Funcionários", for managers
-  const canConfig = variant === 'list' && viewer.isManager;
+  const isAi = !!employee.ai;
+  const canConfig = variant === 'list' && viewer.isManager && !isAi;
 
   const current = useMemo(() => openEntry(entries), [entries]);
   const summary = useMemo(
@@ -431,8 +433,11 @@ export const EmployeeBlock = ({
           />
         ) : null}
         <div className={styles.headText}>
-          <span className={styles.name}>
-            {variant === 'list' ? employee.name : 'Hoje'}
+          <span className={styles.nameLine}>
+            <span className={styles.name}>
+              {variant === 'list' ? employee.name : 'Hoje'}
+            </span>
+            {isAi ? <AiBadge large /> : null}
           </span>
           <span className={styles.date}>{today}</span>
         </div>
@@ -456,64 +461,68 @@ export const EmployeeBlock = ({
       </div>
 
       <Collapse collapsed={collapsed} className={styles.body}>
-        <div className={styles.cards}>
-          <div className={styles.card}>
-            <span className={styles.cardLabel}>Ponto</span>
-            <span className={styles.cardValue}>
-              <span
-                className={
-                  current ? `${styles.dot} ${styles.dotLive}` : styles.dot
-                }
-              />
-              <span className={styles.cardStatus}>
-                {current ? 'Ativo' : 'Fora'}
-              </span>
-            </span>
-            <span className={styles.cardSub}>
-              {current
-                ? `desde ${formatTime(current.start)} · ${formatMinutes(
-                    entryMinutes(current, now.getTime())
-                  )}`
-                : last?.end
-                  ? `último ${formatDate(new Date(last.start))}`
-                  : 'sem registros'}
-            </span>
-            {/* clocking in/out only on the employee's own page */}
-            {canAct && variant === 'page' ? (
-              <Button
-                variant="primary"
-                className={styles.clockButton}
-                onClick={() => setDialog(current ? 'end' : 'start')}
-              >
-                {current ? 'Acabar' : 'Começar'}
-              </Button>
-            ) : null}
-          </div>
-          <div className={styles.card}>
-            <span className={styles.cardLabel}>Horas</span>
-            <span className={styles.cardValue}>
-              {formatMinutes(summary.workedMinutes)}
-            </span>
-            <span className={styles.cardSub}>
-              {hasGoal ? `de ${hours(summary.targetMinutes)}` : 'sem meta'}
-            </span>
-          </div>
-          <div className={styles.card}>
-            <span className={styles.cardLabel}>Meta</span>
-            <span className={`${styles.cardValue} ${styles.tone[tone]}`}>
-              {summary.goalPercent === null
-                ? '—'
-                : `${Math.round(summary.goalPercent)}%`}
-            </span>
-            <span className={styles.cardSub}>
-              {hasGoal
-                ? `esperado ${Math.round(summary.expectedMinutes / 60)}h`
-                : 'sem meta'}
-            </span>
-          </div>
-        </div>
+        {isAi ? null : (
+          <>
+            <div className={styles.cards}>
+              <div className={styles.card}>
+                <span className={styles.cardLabel}>Ponto</span>
+                <span className={styles.cardValue}>
+                  <span
+                    className={
+                      current ? `${styles.dot} ${styles.dotLive}` : styles.dot
+                    }
+                  />
+                  <span className={styles.cardStatus}>
+                    {current ? 'Ativo' : 'Fora'}
+                  </span>
+                </span>
+                <span className={styles.cardSub}>
+                  {current
+                    ? `desde ${formatTime(current.start)} · ${formatMinutes(
+                        entryMinutes(current, now.getTime())
+                      )}`
+                    : last?.end
+                      ? `último ${formatDate(new Date(last.start))}`
+                      : 'sem registros'}
+                </span>
+                {/* clocking in/out only on the employee's own page */}
+                {canAct && variant === 'page' ? (
+                  <Button
+                    variant="primary"
+                    className={styles.clockButton}
+                    onClick={() => setDialog(current ? 'end' : 'start')}
+                  >
+                    {current ? 'Acabar' : 'Começar'}
+                  </Button>
+                ) : null}
+              </div>
+              <div className={styles.card}>
+                <span className={styles.cardLabel}>Horas</span>
+                <span className={styles.cardValue}>
+                  {formatMinutes(summary.workedMinutes)}
+                </span>
+                <span className={styles.cardSub}>
+                  {hasGoal ? `de ${hours(summary.targetMinutes)}` : 'sem meta'}
+                </span>
+              </div>
+              <div className={styles.card}>
+                <span className={styles.cardLabel}>Meta</span>
+                <span className={`${styles.cardValue} ${styles.tone[tone]}`}>
+                  {summary.goalPercent === null
+                    ? '—'
+                    : `${Math.round(summary.goalPercent)}%`}
+                </span>
+                <span className={styles.cardSub}>
+                  {hasGoal
+                    ? `esperado ${Math.round(summary.expectedMinutes / 60)}h`
+                    : 'sem meta'}
+                </span>
+              </div>
+            </div>
 
-        <div className={styles.divider} />
+            <div className={styles.divider} />
+          </>
+        )}
         <AgendaSection
           employeeId={employeeId}
           now={now}
@@ -521,40 +530,48 @@ export const EmployeeBlock = ({
           isManager={viewer.isManager}
         />
 
-        <div className={styles.divider} />
-        <Section employeeId={employeeId} part="shift" title="Expediente">
-          <div className={styles.sectionFoot}>
-            <div className={styles.lines}>
-              <span>
-                <span className={styles.lineStrong}>
-                  Ciclo {formatDate(summary.start)} – {formatDate(lastDay)}
-                </span>
-                {' · '}
-                {left === 1
-                  ? '1 dia de expediente restante'
-                  : `${left} dias de expediente restantes`}
-              </span>
-              <span>
-                {shift ? (
-                  <>
-                    Turno habitual{' '}
-                    <span className={styles.lineStrong}>{shift}</span> · {days}
-                  </>
-                ) : (
-                  <>Expediente {days}</>
-                )}
-              </span>
-              {viewer.isManager && !employee.userId ? (
-                <span className={styles.warnText}>Sem conta vinculada</span>
-              ) : null}
-            </div>
-            {canConfig ? (
-              <Button prefix={<SettingsIcon />} onClick={() => setConfig(true)}>
-                Config
-              </Button>
-            ) : null}
-          </div>
-        </Section>
+        {isAi ? null : (
+          <>
+            <div className={styles.divider} />
+            <Section employeeId={employeeId} part="shift" title="Expediente">
+              <div className={styles.sectionFoot}>
+                <div className={styles.lines}>
+                  <span>
+                    <span className={styles.lineStrong}>
+                      Ciclo {formatDate(summary.start)} – {formatDate(lastDay)}
+                    </span>
+                    {' · '}
+                    {left === 1
+                      ? '1 dia de expediente restante'
+                      : `${left} dias de expediente restantes`}
+                  </span>
+                  <span>
+                    {shift ? (
+                      <>
+                        Turno habitual{' '}
+                        <span className={styles.lineStrong}>{shift}</span> ·{' '}
+                        {days}
+                      </>
+                    ) : (
+                      <>Expediente {days}</>
+                    )}
+                  </span>
+                  {viewer.isManager && !employee.userId ? (
+                    <span className={styles.warnText}>Sem conta vinculada</span>
+                  ) : null}
+                </div>
+                {canConfig ? (
+                  <Button
+                    prefix={<SettingsIcon />}
+                    onClick={() => setConfig(true)}
+                  >
+                    Config
+                  </Button>
+                ) : null}
+              </div>
+            </Section>
+          </>
+        )}
       </Collapse>
 
       {canConfig ? (
@@ -572,12 +589,16 @@ export const EmployeeBlock = ({
           onRemoveEntry={remove}
         />
       ) : null}
-      <EmployeeEntryDialog
-        mode={dialog}
-        entry={dialog === 'edit' ? editing : dialog === 'end' ? current : null}
-        onClose={closeDialog}
-        onSave={onSave}
-      />
+      {isAi ? null : (
+        <EmployeeEntryDialog
+          mode={dialog}
+          entry={
+            dialog === 'edit' ? editing : dialog === 'end' ? current : null
+          }
+          onClose={closeDialog}
+          onSave={onSave}
+        />
+      )}
     </div>
   );
 };

@@ -33,7 +33,8 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
     updatedBy: f.string().optional(),
     // EclipSes: blob key of the page cover image
     cover: f.string().optional(),
-    // EclipSes: special page kind ('employees' list or one 'employee') and,
+    // EclipSes: special page kind ('employees' list, one 'employee',
+    // 'pendencias' board or one 'pendencia' ticket page) and,
     // for an employee page, the employee ID
     eclipsesKind: f.string().optional(),
     eclipsesEmployeeId: f.string().optional(),
@@ -93,6 +94,8 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
     dayEnd: f.string().optional(),
     createdAt: f.number().optional(),
     archived: f.boolean().optional(),
+    /** an AI employee (no time clock, goal or hours; keeps the agenda) */
+    ai: f.boolean().optional(),
   },
   // EclipSes: clock-in/clock-out records
   employeeTimeEntries: {

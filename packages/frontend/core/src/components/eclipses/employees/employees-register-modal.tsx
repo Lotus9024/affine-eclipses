@@ -1,5 +1,5 @@
 // EclipSes: "Cadastrar funcionário" (also used to edit photo and name).
-import { Button, Input, Modal } from '@affine/component';
+import { Button, Input, Modal, Switch } from '@affine/component';
 import { useCallback, useEffect, useState } from 'react';
 
 import * as styles from './employees-panel.css';
@@ -9,6 +9,8 @@ export type EmployeeForm = {
   name: string;
   photo?: string;
   userId?: string;
+  /** an AI employee (no time clock, goal or hours) */
+  ai?: boolean;
 };
 
 export const EmployeesRegisterModal = ({
@@ -34,6 +36,7 @@ export const EmployeesRegisterModal = ({
   const [name, setName] = useState('');
   const [photo, setPhoto] = useState<string | undefined>();
   const [userId, setUserId] = useState<string | undefined>();
+  const [ai, setAi] = useState(false);
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState<File | null>(null);
 
@@ -42,6 +45,7 @@ export const EmployeesRegisterModal = ({
     setName(initial?.name ?? '');
     setPhoto(initial?.photo);
     setUserId(initial?.userId);
+    setAi(!!initial?.ai);
     setBusy(false);
     setFile(null);
   }, [open, initial]);
@@ -50,7 +54,7 @@ export const EmployeesRegisterModal = ({
     const trimmed = name.trim();
     if (!trimmed || busy) return;
     setBusy(true);
-    Promise.resolve(onSubmit({ name: trimmed, photo, userId }))
+    Promise.resolve(onSubmit({ name: trimmed, photo, userId, ai }))
       .then(() => {
         // the original image also goes to "Arquivos", only once saved
         if (file && photo) onPhotoFile?.(file);
@@ -58,7 +62,17 @@ export const EmployeesRegisterModal = ({
       })
       .catch(err => console.error(err))
       .finally(() => setBusy(false));
-  }, [busy, file, name, onOpenChange, onPhotoFile, onSubmit, photo, userId]);
+  }, [
+    ai,
+    busy,
+    file,
+    name,
+    onOpenChange,
+    onPhotoFile,
+    onSubmit,
+    photo,
+    userId,
+  ]);
 
   return (
     <Modal
@@ -93,6 +107,15 @@ export const EmployeesRegisterModal = ({
             <MemberPicker value={userId} onChange={setUserId} />
           </div>
         ) : null}
+        <div className={styles.field}>
+          <div className={styles.switchRow}>
+            <span className={styles.label}>Funcionário de IA</span>
+            <Switch checked={ai} onChange={setAi} />
+          </div>
+          <span className={styles.hint}>
+            Sem ponto, horas nem meta. Mantém a agenda e recebe pendências.
+          </span>
+        </div>
         <div className={styles.footer}>
           <Button onClick={() => onOpenChange(false)}>Cancelar</Button>
           <Button

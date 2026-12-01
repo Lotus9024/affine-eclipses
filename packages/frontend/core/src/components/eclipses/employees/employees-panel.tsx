@@ -114,6 +114,7 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
         brand: place.brand,
         listPageId: docId,
         userId: form.userId,
+        ai: form.ai || undefined,
         cycleStartDay: DEFAULT_CYCLE_START,
         workDays: [...DEFAULT_WORK_DAYS],
       });
@@ -154,7 +155,11 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
   const saveEdit = useCallback(
     (form: EmployeeForm) => {
       if (!editing) return;
-      update(editing.id, { name: form.name, photo: form.photo ?? EMPTY });
+      update(editing.id, {
+        name: form.name,
+        photo: form.photo ?? EMPTY,
+        ai: !!form.ai,
+      });
       if (editing.pageId) {
         if (form.photo !== editing.photo) {
           setPageIcon(editing.pageId, form.photo);
@@ -189,7 +194,11 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
   const editInitial = useMemo<EmployeeForm | undefined>(
     () =>
       editing
-        ? { name: editing.name, photo: editing.photo ?? undefined }
+        ? {
+            name: editing.name,
+            photo: editing.photo ?? undefined,
+            ai: !!editing.ai,
+          }
         : undefined,
     [editing]
   );
@@ -228,7 +237,7 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
                       prefixIcon={<EditIcon />}
                       onSelect={() => setEditing(employee)}
                     >
-                      Editar foto e nome
+                      Editar funcionário
                     </MenuItem>
                     <MenuSeparator />
                     <MenuItem

@@ -1,7 +1,9 @@
 // EclipSes: special pages. A page marked as 'employees' (the brand's
 // "Funcionários") or 'employee' (one employee) shows its panel under the title;
 // the rest of the page stays a normal editable page. 'pendencias' shows a
-// board built from the page's own database.
+// board built from the page's own database; 'pendencia' (a ticket page) and
+// 'employee' also get a comments section after the content
+// (comments/page-comments.tsx, mounted by the editor).
 import { AffineErrorBoundary } from '@affine/core/components/affine/affine-error-boundary';
 import type { Store } from '@blocksuite/affine/store';
 

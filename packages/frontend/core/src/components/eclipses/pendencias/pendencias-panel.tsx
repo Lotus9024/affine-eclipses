@@ -1,7 +1,9 @@
 // EclipSes: panel of a "Pendências" page — tabs (mine, each employee of the
 // brand, unclaimed) with a board grouped by Status, built from the page's own
 // database. Who handles each row lives in `pendencyAssignments`; the name is
-// also written to the row's "Responsável" cell.
+// also written to the row's "Responsável" cell. AI employees are listed like
+// the others (with an "IA" tag). Every new pendência gets its own ticket page
+// (kind 'pendencia'), linked through the row title.
 import {
   Button,
   IconButton,
@@ -48,6 +50,7 @@ import {
 } from 'react';
 
 import { useSidebarPlace } from '../employees/employees-panel';
+import { AiBadge } from '../employees/employees-shared';
 import { useEmployees, useViewer } from '../employees/use-employees';
 import { PendenciaDialog } from './pendencia-dialog';
 import * as styles from './pendencias-panel.css';
@@ -305,6 +308,15 @@ export const PendenciasPanel = ({
     (row: PendencyRow) => {
       if (!board) return;
       if (row.docRefId) {
+        // older (imported) ticket pages get their kind when first opened, so
+        // they show the comments section too
+        const props = dbService.db.docProperties;
+        const current = props.get(row.docRefId);
+        if (!current) {
+          props.create({ id: row.docRefId, eclipsesKind: 'pendencia' });
+        } else if (!current.eclipsesKind) {
+          props.update(row.docRefId, { eclipsesKind: 'pendencia' });
+        }
         peekView
           .open({
             type: 'doc',
@@ -320,7 +332,7 @@ export const PendenciasPanel = ({
       }
       openRowDetail(board.databaseId, row.id);
     },
-    [board, docId, peekView]
+    [board, dbService, docId, peekView]
   );
 
   const remove = useCallback(
@@ -352,6 +364,24 @@ export const PendenciasPanel = ({
       });
     },
     [dbService, deleteRow, docId, docsService, openConfirmModal, readonly]
+  );
+
+  /** a new page for a pendência, marked as its ticket page */
+  const createTicketPage = useCallback(
+    (title: string) => {
+      const record = docsService.createDoc({
+        title: title.trim(),
+        primaryMode: 'page',
+      });
+      const props = dbService.db.docProperties;
+      if (props.get(record.id)) {
+        props.update(record.id, { eclipsesKind: 'pendencia' });
+      } else {
+        props.create({ id: record.id, eclipsesKind: 'pendencia' });
+      }
+      return record.id;
+    },
+    [dbService, docsService]
   );
 
   const newAssignee = useMemo((): {
@@ -399,6 +429,7 @@ export const PendenciasPanel = ({
               >
                 {t.employee ? <Avatar employee={t.employee} /> : t.icon}
                 {t.label}
+                {t.employee?.ai ? <AiBadge /> : null}
                 {t.count ? (
                   <span className={styles.tabCount}>{t.count}</span>
                 ) : null}
@@ -440,10 +471,16 @@ export const PendenciasPanel = ({
           onClose={() => setCreating(false)}
           onCreate={draft => {
             setCreating(false);
-            const rowId = createRow(draft);
-            if (!rowId || !newAssignee) return;
-            const row = { id: rowId } as PendencyRow;
-            assign(row, newAssignee.target);
+            // every new pendência gets its own ticket page
+            const pageId = createTicketPage(draft.title);
+            const rowId = createRow({ ...draft, docRefId: pageId });
+            if (!rowId) {
+              docsService.list.doc$(pageId).value?.moveToTrash();
+              return;
+            }
+            const row = { id: rowId, docRefId: pageId } as PendencyRow;
+            if (newAssignee) assign(row, newAssignee.target);
+            open(row);
           }}
         />
       </div>
@@ -632,6 +669,12 @@ const Card = ({
           onSelect={() => onAssign(row, { employee })}
         >
           {employee.name}
+          {employee.ai ? (
+            <>
+              {' '}
+              <AiBadge />
+            </>
+          ) : null}
         </MenuItem>
       ))}
       {!meOption && !team.length ? (

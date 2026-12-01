@@ -94,6 +94,13 @@ export const headText = style({
   minWidth: 0,
 });
 
+export const nameLine = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  minWidth: 0,
+});
+
 export const name = style({
   fontSize: 30,
   fontWeight: 700,

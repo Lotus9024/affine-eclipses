@@ -48,6 +48,7 @@ import {
   WorkspacePropertiesTable,
 } from '../../components/properties';
 import { BiDirectionalLinkPanel } from './bi-directional-link-panel';
+import { EclipsesPageComments } from '../../components/eclipses/comments/page-comments';
 import { EclipsesPageKind } from '../../components/eclipses/employees/page-kind';
 import { DocCover } from './doc-cover';
 import { DocIconPicker } from './doc-icon-picker';
@@ -290,6 +291,9 @@ export const BlocksuiteDocEditor = forwardRef<
           doc={page}
           specs={specs}
         />
+        {!isJournal && !shared && !readonly ? (
+          <EclipsesPageComments docId={page.id} />
+        ) : null}
         <div
           className={styles.docEditorGap}
           data-testid="page-editor-blank"
