@@ -8,18 +8,60 @@ import {
   yjsObservePath,
 } from '@toeverything/infra';
 import { nanoid } from 'nanoid';
-import { distinctUntilChanged, map, switchMap } from 'rxjs';
+import {
+  combineLatest,
+  distinctUntilChanged,
+  map,
+  type Observable,
+  of,
+  shareReplay,
+  switchMap,
+} from 'rxjs';
 import { Array as YArray, Map as YMap, transact } from 'yjs';
 
 import type { WorkspaceService } from '../../workspace';
+import type { HiddenDocsProvider } from '../providers/hidden-docs';
 import type { DocPropertiesStore } from './doc-properties';
 
 export class DocsStore extends Store {
   constructor(
     private readonly workspaceService: WorkspaceService,
-    private readonly docPropertiesStore: DocPropertiesStore
+    private readonly docPropertiesStore: DocPropertiesStore,
+    private readonly hiddenDocsProviders: HiddenDocsProvider[]
   ) {
     super();
+  }
+
+  private hiddenDocIdsCache?: Observable<ReadonlySet<string>>;
+  private get hiddenDocIds$(): Observable<ReadonlySet<string>> {
+    if (!this.hiddenDocIdsCache) {
+      const providers = this.hiddenDocsProviders;
+      this.hiddenDocIdsCache = (
+        providers.length
+          ? combineLatest(providers.map(p => p.hiddenDocIds$)).pipe(
+              map(sets =>
+                sets.length === 1
+                  ? sets[0]
+                  : new Set(sets.flatMap(set => [...set]))
+              )
+            )
+          : of(new Set<string>() as ReadonlySet<string>)
+      ).pipe(shareReplay({ bufferSize: 1, refCount: true }));
+    }
+    return this.hiddenDocIdsCache;
+  }
+
+  /** EclipSes: ids of the docs the current user cannot read. */
+  watchHiddenDocIds() {
+    return this.hiddenDocIds$;
+  }
+
+  private withoutHidden(ids$: Observable<string[]>) {
+    return combineLatest([ids$, this.hiddenDocIds$]).pipe(
+      map(([ids, hidden]) =>
+        hidden.size ? ids.filter(id => !hidden.has(id)) : ids
+      )
+    );
   }
 
   getBlockSuiteDoc(id: string) {
@@ -64,18 +106,20 @@ export class DocsStore extends Store {
   }
 
   watchDocIds() {
-    return yjsGetPath(
-      this.workspaceService.workspace.rootYDoc.getMap('meta'),
-      'pages'
-    ).pipe(
-      switchMap(yjsObserve),
-      map(meta => {
-        if (meta instanceof YArray) {
-          return meta.map(v => v.get('id') as string);
-        } else {
-          return [];
-        }
-      })
+    return this.withoutHidden(
+      yjsGetPath(
+        this.workspaceService.workspace.rootYDoc.getMap('meta'),
+        'pages'
+      ).pipe(
+        switchMap(yjsObserve),
+        map(meta => {
+          if (meta instanceof YArray) {
+            return meta.map(v => v.get('id') as string);
+          } else {
+            return [];
+          }
+        })
+      )
     );
   }
 
@@ -162,38 +206,42 @@ export class DocsStore extends Store {
   }
 
   watchNonTrashDocIds() {
-    return yjsGetPath(
-      this.workspaceService.workspace.rootYDoc.getMap('meta'),
-      'pages'
-    ).pipe(
-      switchMap(pages => yjsObservePath(pages, '*.trash')),
-      map(meta => {
-        if (meta instanceof YArray) {
-          return meta
-            .map(v => (v.get('trash') ? null : v.get('id')))
-            .filter(Boolean) as string[];
-        } else {
-          return [];
-        }
-      })
+    return this.withoutHidden(
+      yjsGetPath(
+        this.workspaceService.workspace.rootYDoc.getMap('meta'),
+        'pages'
+      ).pipe(
+        switchMap(pages => yjsObservePath(pages, '*.trash')),
+        map(meta => {
+          if (meta instanceof YArray) {
+            return meta
+              .map(v => (v.get('trash') ? null : v.get('id')))
+              .filter(Boolean) as string[];
+          } else {
+            return [];
+          }
+        })
+      )
     );
   }
 
   watchTrashDocIds() {
-    return yjsGetPath(
-      this.workspaceService.workspace.rootYDoc.getMap('meta'),
-      'pages'
-    ).pipe(
-      switchMap(pages => yjsObservePath(pages, '*.trash')),
-      map(meta => {
-        if (meta instanceof YArray) {
-          return meta
-            .map(v => (v.get('trash') ? v.get('id') : null))
-            .filter(Boolean) as string[];
-        } else {
-          return [];
-        }
-      })
+    return this.withoutHidden(
+      yjsGetPath(
+        this.workspaceService.workspace.rootYDoc.getMap('meta'),
+        'pages'
+      ).pipe(
+        switchMap(pages => yjsObservePath(pages, '*.trash')),
+        map(meta => {
+          if (meta instanceof YArray) {
+            return meta
+              .map(v => (v.get('trash') ? v.get('id') : null))
+              .filter(Boolean) as string[];
+          } else {
+            return [];
+          }
+        })
+      )
     );
   }
 

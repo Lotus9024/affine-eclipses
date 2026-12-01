@@ -6,6 +6,7 @@ import {
   notify,
 } from '@affine/component';
 import { usePageHelper } from '@affine/core/blocksuite/block-suite-page-list/utils';
+import { useFolderHidden } from '@affine/core/components/eclipses/folder-hidden';
 import type {
   NavigationPanelTreeNodeIcon,
   NodeOperation,
@@ -69,12 +70,15 @@ export const NavigationPanelFolderNode = ({
     }
     return operations;
   }, [node, operations, type]);
+  const hidden = useFolderHidden(node);
 
   if (!node) {
     return;
   }
 
   if (type === 'folder') {
+    // EclipSes: every page of the folder is hidden from this user
+    if (hidden) return null;
     return (
       <NavigationPanelFolderNodeFolder
         node={node}

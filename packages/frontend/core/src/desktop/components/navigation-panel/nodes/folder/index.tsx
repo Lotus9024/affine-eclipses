@@ -32,6 +32,7 @@ import {
   RemoveFolderIcon,
   TagsIcon,
 } from '@blocksuite/icons/rc';
+import { useFolderHidden } from '@affine/core/components/eclipses/folder-hidden';
 import { useFolderPage } from '@affine/core/components/eclipses/folder-page';
 import { GlobalContextService } from '@affine/core/modules/global-context';
 import { useLiveData, useService, useServices } from '@toeverything/infra';
@@ -93,9 +94,15 @@ export const NavigationPanelFolderNode = ({
     }
     return operations;
   }, [node, operations, type]);
+  const hidden = useFolderHidden(node);
 
   if (!node) {
     return;
+  }
+
+  // EclipSes: every page of the folder is hidden from this user
+  if (type === 'folder' && hidden) {
+    return null;
   }
 
   if (type === 'folder') {

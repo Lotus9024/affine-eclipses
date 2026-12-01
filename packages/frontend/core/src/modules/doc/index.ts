@@ -15,6 +15,7 @@ import { Doc } from './entities/doc';
 import { DocRecord } from './entities/record';
 import { DocRecordList } from './entities/record-list';
 import { DocCreateMiddleware } from './providers/doc-create-middleware';
+import { HiddenDocsProvider } from './providers/hidden-docs';
 import { DocScope } from './scopes/doc';
 import { DocService } from './services/doc';
 import { DocsService } from './services/docs';
@@ -22,6 +23,7 @@ import { DocPropertiesStore } from './stores/doc-properties';
 import { DocsStore } from './stores/docs';
 
 export { DocCreateMiddleware } from './providers/doc-create-middleware';
+export { HiddenDocsProvider } from './providers/hidden-docs';
 
 export function configureDocModule(framework: Framework) {
   framework
@@ -32,7 +34,11 @@ export function configureDocModule(framework: Framework) {
       [DocCreateMiddleware],
     ])
     .store(DocPropertiesStore, [WorkspaceService, WorkspaceDBService])
-    .store(DocsStore, [WorkspaceService, DocPropertiesStore])
+    .store(DocsStore, [
+      WorkspaceService,
+      DocPropertiesStore,
+      [HiddenDocsProvider],
+    ])
     .entity(DocRecord, [DocsStore, DocPropertiesStore])
     .entity(DocRecordList, [DocsStore])
     .scope(DocScope)

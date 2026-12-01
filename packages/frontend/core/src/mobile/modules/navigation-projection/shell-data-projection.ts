@@ -1,3 +1,4 @@
+import { folderHidden$ } from '@affine/core/components/eclipses/folder-hidden';
 import { folderPage$ } from '@affine/core/components/eclipses/folder-page';
 import type { CollectionService } from '@affine/core/modules/collection';
 import type { DocsService } from '@affine/core/modules/doc';
@@ -330,6 +331,8 @@ export class MobileShellDataProjection extends Service {
       if (ancestors.has(id)) {
         return { kind: 'folder', entityId: id, children: [] };
       }
+      // EclipSes: every page of the folder is hidden from this user
+      if (get(folderHidden$(node, this.docs))) return undefined;
       const nextAncestors = new Set(ancestors);
       nextAncestors.add(id);
       const page = get(folderPage$(node, this.docs));

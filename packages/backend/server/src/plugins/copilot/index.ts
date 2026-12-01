@@ -12,6 +12,7 @@ import { WorkspaceModule } from '../../core/workspaces';
 import { IndexerModule } from '../indexer';
 import { CopilotController } from './controller';
 import { CopilotFeatureGuard, CopilotFeatureService } from './feature';
+import { EclipsesBrandAccessController } from './mcp/brand-access-controller';
 import { WorkspaceMcpController } from './mcp/controller';
 import { McpCredentialService } from './mcp/credential';
 import { EclipsesFilesController } from './mcp/files-controller';
@@ -86,6 +87,7 @@ export class CopilotApiModule {}
     CopilotController,
     WorkspaceMcpController,
     EclipsesFilesController,
+    EclipsesBrandAccessController,
   ],
 })
 export class CopilotModule {}

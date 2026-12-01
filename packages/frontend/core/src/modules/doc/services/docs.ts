@@ -4,7 +4,7 @@ import { replaceIdMiddleware } from '@blocksuite/affine/shared/adapters';
 import type { AffineTextAttributes } from '@blocksuite/affine/shared/types';
 import type { DeltaInsert } from '@blocksuite/affine/store';
 import { Slice, Text, Transformer } from '@blocksuite/affine/store';
-import { ObjectPool, Service } from '@toeverything/infra';
+import { LiveData, ObjectPool, Service } from '@toeverything/infra';
 import { combineLatest, map } from 'rxjs';
 
 import { initDocFromProps } from '../../../blocksuite/initialization';
@@ -84,6 +84,16 @@ export class DocsService extends Service {
 
   allDocTitle$() {
     return this.store.watchAllDocTitle();
+  }
+
+  /** EclipSes: docs the current user cannot read (left out of the lists). */
+  private hiddenDocIdsCache?: LiveData<ReadonlySet<string>>;
+  get hiddenDocIds$() {
+    this.hiddenDocIdsCache ??= LiveData.from<ReadonlySet<string>>(
+      this.store.watchHiddenDocIds(),
+      new Set()
+    );
+    return this.hiddenDocIdsCache;
   }
 
   constructor(

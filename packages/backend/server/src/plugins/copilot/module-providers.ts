@@ -16,6 +16,7 @@ import {
   NativeEmbeddingService,
 } from './embedding';
 import { CopilotEmbeddingRealtimeProvider } from './embedding/realtime';
+import { EclipsesBrandAccess } from './mcp/brand-access';
 import { WorkspaceMcpProvider } from './mcp/provider';
 import { WorkspaceMcpData } from './mcp/workspace-data';
 import { PromptService } from './prompt';
@@ -117,7 +118,11 @@ export const COPILOT_RESOLVER_PROVIDERS = [
 
 export const COPILOT_JOB_PROVIDERS = [CopilotCronJobs];
 
-export const COPILOT_MCP_PROVIDERS = [WorkspaceMcpProvider, WorkspaceMcpData];
+export const COPILOT_MCP_PROVIDERS = [
+  WorkspaceMcpProvider,
+  WorkspaceMcpData,
+  EclipsesBrandAccess,
+];
 
 export const COPILOT_KERNEL_PROVIDERS = [
   ...COPILOT_PROVIDER_PROVIDERS,

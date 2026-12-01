@@ -10,6 +10,7 @@ import { RealtimePublisher } from '../../../core/realtime';
 import { WorkspaceBlobStorage } from '../../../core/storage';
 import { Models } from '../../../models';
 import { DocumentRetrievalService } from '../retrieval/document';
+import { buildBrandAccessTools, EclipsesBrandAccess } from './brand-access';
 import { buildEclipsesTools } from './eclipses-tools';
 import { buildEclipsesAiTools } from './eclipses-tools-ai';
 import { buildEclipsesContentTools } from './eclipses-tools-content';
@@ -116,7 +117,8 @@ export class WorkspaceMcpProvider {
     private readonly models: Models,
     private readonly blobs: WorkspaceBlobStorage,
     private readonly url: URLHelper,
-    private readonly realtime: RealtimePublisher
+    private readonly realtime: RealtimePublisher,
+    private readonly brandAccess: EclipsesBrandAccess
   ) {}
 
   async for(
@@ -507,8 +509,21 @@ export class WorkspaceMcpProvider {
       ...buildEclipsesTools(eclipses),
       ...buildEclipsesContentTools(content),
       ...buildEclipsesPendenciasTools(pendencias),
-      ...buildEclipsesAiTools(pendencias)
+      ...buildEclipsesAiTools(pendencias),
+      ...buildBrandAccessTools({ ...eclipses, brandAccess: this.brandAccess })
     );
+
+    // EclipSes: new ticket pages and AI profiles get their brand access soon
+    for (const tool of tools) {
+      if (tool.name !== 'pendencia_create' && tool.name !== 'ai_profile_create')
+        continue;
+      const execute = tool.execute;
+      tool.execute = async (args, options) => {
+        const result = await execute(args, options);
+        if (!result.isError) this.brandAccess.schedule(workspaceId);
+        return result;
+      };
+    }
 
     return {
       name: `AFFiNE MCP Server for Workspace ${workspaceId}`,
