@@ -167,7 +167,9 @@ const ResizeHandle = ({
   );
 };
 
-const animationTimeout = 300;
+// EclipSes: 200ms with an ease-out curve (was 300ms ease), so the sidebar
+// feels like Notion's: quick start, soft stop
+const animationTimeout = 200;
 
 export const ResizePanel = forwardRef<HTMLDivElement, ResizePanelProps>(
   function ResizePanel(
@@ -201,6 +203,8 @@ export const ResizePanel = forwardRef<HTMLDivElement, ResizePanelProps>(
     const safeWidth = Math.min(maxWidth, Math.max(minWidth, width));
     const [{ status }, toggle] = useTransitionState({
       timeout: animationTimeout,
+      // no slide-in when the page loads with the panel open
+      initialEntered: open,
     });
     useLayoutEffect(() => {
       toggle(open);

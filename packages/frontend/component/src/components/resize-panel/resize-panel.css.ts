@@ -1,11 +1,27 @@
 import { cssVar } from '@toeverything/theme';
-import { createVar, style } from '@vanilla-extract/css';
+import { createVar, keyframes, style } from '@vanilla-extract/css';
 export const panelWidthVar = createVar('panel-width');
 export const resizeHandleOffsetVar = createVar('resize-handle-offset');
 export const resizeHandleVerticalPadding = createVar(
   'resize-handle-vertical-padding'
 );
 export const animationTimeout = createVar();
+
+// EclipSes: a docked panel used to animate its margin, so the page beside it
+// was laid out again on every frame (11-18ms per frame on a long page on a
+// computer, several times that on a phone: visible stutter). Now the page
+// takes its new width once, at the start, and only the panel slides
+// (transform, done by the compositor).
+const fromLeft = keyframes({
+  from: { transform: 'translateX(-100%)' },
+  to: { transform: 'translateX(0)' },
+});
+const fromRight = keyframes({
+  from: { transform: 'translateX(100%)' },
+  to: { transform: 'translateX(0)' },
+});
+const ease = 'cubic-bezier(0.2, 0, 0, 1)';
+const docked = ':not([data-is-floating="true"])';
 
 export const root = style({
   vars: {
@@ -36,12 +52,31 @@ export const root = style({
       {
         transform: `translateX(calc(${panelWidthVar} * -1))`,
       },
+    // floating panel (hover peek, drawer): slides with transform
     '&[data-enable-animation="true"]': {
-      transition: `margin-left ${animationTimeout}, margin-right ${animationTimeout}, transform ${animationTimeout}, background ${animationTimeout}`,
+      transition: ['transform', 'background']
+        .map(p => `${p} ${animationTimeout} ${ease}`)
+        .join(', '),
+    },
+    // docked panel: the margin changes at once, the panel slides in or out
+    // over the page (the closed box sits outside the page, hence the start)
+    [`&[data-enable-animation="true"]${docked}[data-handle-position="right"][data-transition-state="entering"], &[data-enable-animation="true"]${docked}[data-handle-position="left"][data-transition-state="exiting"]`]:
+      { animation: `${fromLeft} ${animationTimeout} ${ease}` },
+    [`&[data-enable-animation="true"]${docked}[data-handle-position="right"][data-transition-state="exiting"], &[data-enable-animation="true"]${docked}[data-handle-position="left"][data-transition-state="entering"]`]:
+      { animation: `${fromRight} ${animationTimeout} ${ease}` },
+    // own layer only while sliding
+    '&[data-transition-state="entering"], &[data-transition-state="exiting"]': {
+      willChange: 'transform',
     },
     '&[data-transition-state="exited"]': {
       // avoid focus on hidden panel
       visibility: 'hidden',
+    },
+  },
+  '@media': {
+    '(prefers-reduced-motion: reduce)': {
+      transition: 'none !important',
+      animation: 'none !important',
     },
   },
 });

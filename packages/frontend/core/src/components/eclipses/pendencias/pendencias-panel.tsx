@@ -43,6 +43,7 @@ import clsx from 'clsx';
 import {
   type DragEvent,
   type MouseEvent,
+  memo,
   type ReactNode,
   useCallback,
   useMemo,
@@ -614,7 +615,8 @@ const BoardView = ({
 
 const stop = (event: MouseEvent) => event.stopPropagation();
 
-const Card = ({
+// memo: a drag over a column or a tab change must not redraw every card
+const Card = memo(function Card({
   item,
   board,
   showOwner,
@@ -642,7 +644,7 @@ const Card = ({
   onAssign: (row: PendencyRow, target: Target) => void;
   onStatus: (rowId: string, optionId: string) => void;
   onDelete: (row: PendencyRow) => void;
-}) => {
+}) {
   const { row, owner } = item;
   const urgency = board.urgencyOptions.find(o => o.id === row.urgencyId);
   const type = board.typeOptions.find(o => o.id === row.typeId);
@@ -823,4 +825,4 @@ const Card = ({
       )}
     </div>
   );
-};
+});

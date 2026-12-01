@@ -270,8 +270,10 @@ export const PeekViewModalContainer = forwardRef<
       zoomAnimate(true, {
         contentWrapper: {
           opacity: [0.5, 1],
-          easing: 'cubicBezier(.46,.36,0,1)',
-          duration: 400,
+          easing: 'cubicBezier(.2,0,0,1)',
+          // EclipSes: was 400ms; it moves the page box (not a transform),
+          // so a shorter run means fewer heavy frames
+          duration: 280,
         },
         content: {
           opacity: [0, 1],
@@ -282,7 +284,7 @@ export const PeekViewModalContainer = forwardRef<
     setTimeout(
       () => animateControls(true),
       // controls delay: to make sure the time interval for animations of dialog and controls is 150ms.
-      400 - 230 + 150
+      280 - 230 + 150
     );
   }, [animateControls, onAnimationStart, zoomAnimate]);
   const animateZoomOut = useCallback(() => {
@@ -320,15 +322,18 @@ export const PeekViewModalContainer = forwardRef<
 
           waapi.animate([overlay], {
             opacity: animateIn ? [0, 1] : [1, 0],
-            ease: eases.inOutSine,
-            duration: 230,
+            ease: eases.outQuad,
+            duration: animateIn ? 200 : 160,
           });
           waapi.animate([contentClip], {
             opacity: animateIn ? [0, 1] : [1, 0],
             y: animateIn ? ['-2%', '0%'] : ['0%', '-2%'],
             scale: animateIn ? [0.96, 1] : [1, 0.96],
-            ease: eases.cubicBezier(0.42, 0, 0.58, 1),
-            duration: 230,
+            // EclipSes: ease-out and a bit shorter, so the peek "lands" fast
+            ease: animateIn
+              ? eases.cubicBezier(0.2, 0, 0, 1)
+              : eases.cubicBezier(0.3, 0, 1, 1),
+            duration: animateIn ? 200 : 160,
             onComplete: () => {
               if (!animateIn) setVtOpen(false);
               setAnimeState('idle');

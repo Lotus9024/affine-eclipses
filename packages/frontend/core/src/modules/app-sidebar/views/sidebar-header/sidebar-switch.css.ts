@@ -6,7 +6,7 @@ export const sidebarSwitchClip = style({
   flexShrink: 0,
   overflow: 'hidden',
   transition:
-    'max-width 0.2s ease-in-out, margin 0.3s ease-in-out, opacity 0.3s ease',
+    'max-width 0.2s cubic-bezier(0.2, 0, 0, 1), margin 0.2s cubic-bezier(0.2, 0, 0, 1), opacity 0.2s ease',
   selectors: {
     '&[data-show=true]': {
       opacity: 1,

@@ -124,7 +124,10 @@ export const board = style({
   overscrollBehaviorX: 'contain',
   paddingBottom: 6,
   alignItems: 'flex-start',
-  animation: `${appear} .18s ease-out`,
+  animation: `${appear} .18s cubic-bezier(0.2, 0, 0, 1)`,
+  '@media': {
+    '(prefers-reduced-motion: reduce)': { animation: 'none' },
+  },
 });
 
 export const group = style({
@@ -200,7 +203,8 @@ export const card = style({
   boxShadow: '0 2px 3px rgba(0, 0, 0, .05)',
   backgroundColor: 'var(--affine-background-kanban-card-color)',
   cursor: 'pointer',
-  animation: `${appear} .18s ease-out`,
+  // no entrance animation per card: the board fades in once (dozens of cards
+  // animating at the same time made tab switches stutter)
   transition: 'background-color .1s ease-in-out',
   selectors: {
     '&:hover': {

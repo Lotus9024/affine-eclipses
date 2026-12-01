@@ -92,14 +92,14 @@ export const collapse = style({
   gridTemplateRows: '1fr',
   opacity: 1,
   transition:
-    'grid-template-rows 200ms ease, opacity 200ms ease, visibility 0s linear 0s',
+    'grid-template-rows 200ms cubic-bezier(0.2, 0, 0, 1), opacity 160ms ease-out, visibility 0s linear 0s',
   selectors: {
     '&[data-collapsed="true"]': {
       gridTemplateRows: '0fr',
       opacity: 0,
       visibility: 'hidden',
       transition:
-        'grid-template-rows 200ms ease, opacity 160ms ease, visibility 0s linear 200ms',
+        'grid-template-rows 180ms cubic-bezier(0.2, 0, 0, 1), opacity 120ms ease-out, visibility 0s linear 180ms',
     },
   },
   '@media': { [reduced]: { transition: 'none' } },
@@ -112,13 +112,17 @@ export const collapseInner = style({
     // clip only while closed or moving (keeps hover/focus rings when open)
     [`${collapse}[data-collapsed="true"] > &, ${collapse}[data-moving="true"] > &`]:
       { overflow: 'hidden' },
+    // once closed, the browser skips laying out and painting what is inside
+    [`${collapse}[data-collapsed="true"]:not([data-moving="true"]) > &`]: {
+      contentVisibility: 'hidden',
+    },
   },
 });
 
 // rotating arrow of the collapse buttons (an IconButton)
 export const chevron = style({ flexShrink: 0 });
 globalStyle(`${chevron} svg`, {
-  transition: 'transform 200ms ease',
+  transition: 'transform 200ms cubic-bezier(0.2, 0, 0, 1)',
   '@media': { [reduced]: { transition: 'none' } },
 });
 globalStyle(`${chevron}[data-collapsed="true"] svg`, {
