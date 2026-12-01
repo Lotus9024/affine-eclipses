@@ -239,21 +239,12 @@ export const propText = style({
   whiteSpace: 'nowrap',
 });
 
-// actions: on hover (desktop), always visible on touch screens
+// actions: a row under the client, always visible (never over the text)
 export const ops = style({
-  position: 'absolute',
-  top: 6,
-  right: 6,
   display: 'flex',
   alignItems: 'center',
-  gap: 4,
-  visibility: 'hidden',
-  selectors: {
-    [`${card}:hover &, ${card}[data-active="true"] &`]: {
-      visibility: 'visible',
-    },
-  },
-  '@media': { '(hover: none)': { visibility: 'visible' } },
+  gap: 6,
+  marginTop: 8,
 });
 
 export const op = style({
@@ -262,11 +253,14 @@ export const op = style({
   backgroundColor: 'var(--affine-background-primary-color)',
 });
 
+// solid button: it sits over the card text, so it must not be see-through
 export const claim = style({
   height: 24,
-  padding: '0 6px',
+  padding: '0 8px',
   fontSize: 12,
-  boxShadow: '0 0 4px rgba(66, 65, 73, .14)',
+  fontWeight: 600,
+  opacity: 1,
+  boxShadow: '0 1px 4px rgba(0, 0, 0, .25)',
 });
 
 export const menuPerson = style({

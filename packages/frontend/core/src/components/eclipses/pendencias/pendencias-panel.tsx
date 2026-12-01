@@ -637,7 +637,7 @@ const Card = ({
         <div className={styles.ops} onClick={stop}>
           {!owner ? (
             <Button
-              variant="secondary"
+              variant="primary"
               size="default"
               className={styles.claim}
               prefix={<HandIcon />}
