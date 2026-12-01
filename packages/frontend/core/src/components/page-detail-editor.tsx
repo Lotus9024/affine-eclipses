@@ -40,6 +40,15 @@ export const PageDetailEditor = ({
   const doc = useService(DocService).doc;
   const docMeta = useLiveData(doc.meta$) as DocMetaWithHeaderImage | null;
   const pageWidth = useLiveData(doc.properties$.selector(p => p.pageWidth));
+  // EclipSes: boards (Pendências, Funcionários, an employee's page) use the
+  // whole width unless the page width was chosen by hand
+  const eclipsesKind = useLiveData(
+    doc.properties$.selector(p => p.eclipsesKind)
+  );
+  const wideKind =
+    eclipsesKind === 'pendencias' ||
+    eclipsesKind === 'employees' ||
+    eclipsesKind === 'employee';
 
   const isSharedMode = editor.isSharedMode;
   const editorSetting = useService(EditorSettingService).editorSetting;
@@ -52,7 +61,7 @@ export const PageDetailEditor = ({
   );
   const fullWidthLayout = pageWidth
     ? pageWidth === 'fullWidth'
-    : settings.fullWidthLayout;
+    : wideKind || settings.fullWidthLayout;
 
   useEffect(() => {
     editor.doc.blockSuiteDoc.readonly = readonly ?? false;
