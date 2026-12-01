@@ -13,14 +13,20 @@ export class ImageCell extends BaseCellRenderer<string, string> {
       display: flex;
       align-items: center;
     }
+    /* EclipSes: a readable thumbnail, like Notion */
     affine-database-image-cell img {
-      width: 20px;
-      height: 20px;
+      height: 28px;
+      max-width: 100%;
+      width: auto;
+      object-fit: contain;
+      border-radius: 4px;
     }
   `;
 
   override render() {
-    return html`<img src=${this.value ?? ''}></img>`;
+    // EclipSes: empty cell shows nothing (no broken image icon)
+    if (!this.value) return html``;
+    return html`<img src=${this.value} loading="lazy" alt="" />`;
   }
 }
 
