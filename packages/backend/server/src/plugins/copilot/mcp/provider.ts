@@ -3,13 +3,16 @@ import { McpAccessMode, PrismaClient } from '@prisma/client';
 import z from 'zod/v3';
 
 import { URLHelper } from '../../../base';
+import { publishCommentChanged } from '../../../core/comment/realtime';
 import { DocReader, DocWriter } from '../../../core/doc';
 import { PermissionAccess } from '../../../core/permission';
+import { RealtimePublisher } from '../../../core/realtime';
 import { WorkspaceBlobStorage } from '../../../core/storage';
 import { Models } from '../../../models';
 import { DocumentRetrievalService } from '../retrieval/document';
 import { buildEclipsesTools } from './eclipses-tools';
 import { buildEclipsesContentTools } from './eclipses-tools-content';
+import { buildEclipsesPendenciasTools } from './eclipses-tools-pendencias';
 import { WorkspaceMcpData } from './workspace-data';
 
 type McpTextContent = {
@@ -111,7 +114,8 @@ export class WorkspaceMcpProvider {
     private readonly data: WorkspaceMcpData,
     private readonly models: Models,
     private readonly blobs: WorkspaceBlobStorage,
-    private readonly url: URLHelper
+    private readonly url: URLHelper,
+    private readonly realtime: RealtimePublisher
   ) {}
 
   async for(
@@ -486,13 +490,20 @@ export class WorkspaceMcpProvider {
       data: this.data,
       db: this.db,
     };
+    const content = {
+      ...eclipses,
+      models: this.models,
+      blobs: this.blobs,
+      link: (path: string) => this.url.link(path),
+    };
     tools.push(
       ...buildEclipsesTools(eclipses),
-      ...buildEclipsesContentTools({
-        ...eclipses,
-        models: this.models,
-        blobs: this.blobs,
-        link: path => this.url.link(path),
+      ...buildEclipsesContentTools(content),
+      ...buildEclipsesPendenciasTools({
+        ...content,
+        writer: this.writer,
+        commentChanged: docId =>
+          publishCommentChanged(this.realtime, workspaceId, docId),
       })
     );
 

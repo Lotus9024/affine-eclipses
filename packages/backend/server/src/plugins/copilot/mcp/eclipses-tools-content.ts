@@ -42,7 +42,7 @@ export type EclipsesContentContext = EclipsesToolContext & {
 
 type Args = Record<string, unknown>;
 type Block = Y.Map<unknown>;
-type Column = {
+export type Column = {
   id: string;
   name: string;
   type: string;
@@ -131,11 +131,11 @@ function blobKey(buffer: Buffer) {
 
 // ------------------------------------------------------------ page blocks ---
 
-function blocksOf(doc: Y.Doc) {
+export function blocksOf(doc: Y.Doc) {
   return doc.getMap<Block>('blocks');
 }
 
-function childrenOf(block: Block): Y.Array<string> {
+export function childrenOf(block: Block): Y.Array<string> {
   let children = block.get('sys:children');
   if (!(children instanceof Y.Array)) {
     children = new Y.Array<string>();
@@ -144,16 +144,16 @@ function childrenOf(block: Block): Y.Array<string> {
   return children as Y.Array<string>;
 }
 
-function flavourOf(block: Block) {
+export function flavourOf(block: Block) {
   return String(block.get('sys:flavour') ?? '');
 }
 
-function textOf(value: unknown) {
+export function textOf(value: unknown) {
   if (value instanceof Y.Text) return value.toString();
   return value === undefined || value === null ? '' : String(value);
 }
 
-function newBlock(
+export function newBlock(
   doc: Y.Doc,
   flavour: string,
   version: number,
@@ -213,11 +213,11 @@ function columnsArray(block: Block): Y.Array<unknown> {
   return columns as Y.Array<unknown>;
 }
 
-function readColumns(block: Block): Column[] {
+export function readColumns(block: Block): Column[] {
   return columnsArray(block).toJSON() as Column[];
 }
 
-function cellsMap(block: Block): Y.Map<unknown> {
+export function cellsMap(block: Block): Y.Map<unknown> {
   let cells = block.get('prop:cells');
   if (!(cells instanceof Y.Map)) {
     cells = new Y.Map<unknown>();
@@ -318,7 +318,7 @@ function decodeCell(column: Column, value: unknown): unknown {
   }
 }
 
-function setCells(
+export function setCells(
   block: Block,
   rowId: string,
   values: Record<string, unknown>
@@ -1554,41 +1554,7 @@ export function buildEclipsesContentTools(
 
   // ------------------------------------------------------------- comments ---
 
-  define(
-    'list_comments',
-    'List Comments',
-    'Lists the comments of a document with their replies, author, resolved state and a text preview.',
-    { doc_id: { type: 'string' } },
-    ['doc_id'],
-    async args => {
-      const docId = str(args, 'doc_id')!;
-      await canRead(docId);
-      const comments = await models.comment.list(workspaceId, docId, {
-        take: 100,
-      });
-      const preview = (content: unknown) => {
-        const value = content as { preview?: unknown } | null;
-        return typeof value?.preview === 'string'
-          ? value.preview
-          : JSON.stringify(content).slice(0, 300);
-      };
-      return {
-        comments: comments.map(comment => ({
-          comment_id: comment.id,
-          user_id: comment.userId,
-          resolved: comment.resolved,
-          created_at: comment.createdAt,
-          preview: preview(comment.content),
-          replies: (comment.replies ?? []).map(reply => ({
-            reply_id: reply.id,
-            user_id: reply.userId,
-            created_at: reply.createdAt,
-            preview: preview(reply.content),
-          })),
-        })),
-      };
-    }
-  );
+  // list_comments, add_comment and reply_comment: eclipses-tools-pendencias.ts
 
   define(
     'resolve_comment',
