@@ -21,6 +21,9 @@ import { tableRows, WorkspaceMcpData } from './workspace-data';
 /** Marks the doc grants written by this sync (doc_grants.granted_by). */
 export const BRAND_ACCESS_MARKER = 'eclipses:brand-access';
 
+/** Top folders shared by every member (not a brand). */
+const OPEN_FOLDERS = new Set(['geral']);
+
 /** How deep linked pages (database rows) are followed from a brand page. */
 const MAX_LINK_DEPTH = 4;
 const MAX_BRAND_DOCS = 5000;
@@ -165,12 +168,13 @@ export class EclipsesBrandAccess {
     const employees = (tableRows(employeesDoc) as Employee[]).filter(
       e => !e.archived && e.brand
     );
-    const brandNames = new Set(employees.map(e => normalize(e.brand!)));
 
     const brands: BrandPlan[] = [];
     for (const folder of folders) {
       if (folder.type !== 'folder' || folder.parentId || !folder.data) continue;
-      if (!brandNames.has(normalize(folder.data))) continue;
+      // every top folder is a brand, except the shared "Geral"; a brand
+      // without employees is closed to all members (owner/admins only)
+      if (OPEN_FOLDERS.has(normalize(folder.data))) continue;
       const team = employees.filter(
         e => normalize(e.brand!) === normalize(folder.data)
       );
@@ -599,7 +603,7 @@ export function buildBrandAccessTools(ctx: {
       name: 'brand_access_sync',
       title: 'Sync Brand Access',
       description:
-        'Access by brand: the pages of each brand (top sidebar folder used as "brand" by the employees table, its whole subtree, the pages linked from database rows on those pages such as pendência tickets, and the employee pages) are closed to workspace members and opened as Editor to the employees of that brand with a linked account (AI profiles included). Owners and admins keep access to everything; pages outside every brand (e.g. "Geral") stay open. Runs by itself every 5 minutes and after pendencia_create / ai_profile_create. dry_run (default true) only reports what would change: per-brand page counts, the users of each brand and the grants to add/upgrade/remove. Only workspace owners and admins.',
+        'Access by brand: the pages of each brand (every top sidebar folder except "Geral"; its whole subtree, the pages linked from database rows on those pages such as pendência tickets, and the employee pages) are closed to workspace members and opened as Editor to the employees of that brand with a linked account (AI profiles included). Owners and admins keep access to everything; pages outside every brand (e.g. "Geral") stay open; a brand without employees is visible only to owners and admins. Runs by itself every 5 minutes and after pendencia_create / ai_profile_create. dry_run (default true) only reports what would change: per-brand page counts, the users of each brand and the grants to add/upgrade/remove. Only workspace owners and admins.',
       inputSchema: {
         type: 'object',
         properties: {
