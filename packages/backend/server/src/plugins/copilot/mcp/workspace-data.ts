@@ -17,6 +17,10 @@ export const WORKSPACE_TABLE_KEYS: Record<string, string> = {
   pinnedCollections: 'collectionId',
   explorerIcon: 'id',
   mediaLibrary: 'id',
+  employees: 'id',
+  employeeTimeEntries: 'id',
+  employeeAgenda: 'id',
+  employeeAgendaChecks: 'id',
 };
 
 export type JsonValue =
@@ -86,7 +90,9 @@ function getRoot(
   fallback: RootKind = 'map'
 ): SharedType {
   const existing = doc.share.get(name);
-  const kind = existing ? rootKind(existing) : fallback;
+  const kind = existing
+    ? rootKind(existing as unknown as Y.AbstractType<unknown>)
+    : fallback;
   if (kind === 'array') return doc.getArray(name);
   if (kind === 'text') return doc.getText(name);
   return doc.getMap(name);

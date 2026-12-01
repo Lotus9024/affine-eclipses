@@ -9,6 +9,11 @@ import type { WorkspaceBlobStorage } from '../../../core/storage';
 import type { Models } from '../../../models';
 import { WorkspaceMemberStatus, WorkspaceRole } from '../../../models';
 import type { EclipsesToolContext } from './eclipses-tools';
+import {
+  employeeReport,
+  type EmployeeRow,
+  type TimeEntryRow,
+} from './employees';
 import { orderKeyBetween } from './fractional-indexing';
 import {
   MEDIA_LIBRARY_TABLE,
@@ -1051,6 +1056,52 @@ export function buildEclipsesContentTools(
       return { success: true, blob_id: key };
     },
     'write'
+  );
+
+  define(
+    'employees_report',
+    'Employees Time Report',
+    'Report of the employees ("Funcionários"): hours worked in the work cycle (e.g. from the 6th to the 5th), monthly target, hours expected until today counting only work days, goal percent (worked / expected; over 100% means ahead), open shift and the clock-in/out records. Data lives in the tables employees and employeeTimeEntries (edit them with table_upsert_row / table_delete_row; times in ms).',
+    {
+      brand: {
+        type: 'string',
+        description: 'Brand folder, e.g. "EclipSe MM".',
+      },
+      employee_id: { type: 'string' },
+      cycles_back: {
+        type: 'number',
+        description: '0 = current cycle (default), 1 = previous, ...',
+      },
+    },
+    [],
+    async args => {
+      const people = (
+        tableRows(
+          await data.loadOrEmpty(
+            workspaceId,
+            data.tableDocId(workspaceId, 'employees')
+          )
+        ) as EmployeeRow[]
+      ).filter(e => e.name && !e.archived);
+      const entries = tableRows(
+        await data.loadOrEmpty(
+          workspaceId,
+          data.tableDocId(workspaceId, 'employeeTimeEntries')
+        )
+      ) as TimeEntryRow[];
+      const brand = str(args, 'brand', false);
+      const id = str(args, 'employee_id', false);
+      const back =
+        typeof args.cycles_back === 'number'
+          ? Math.max(0, args.cycles_back)
+          : 0;
+      return {
+        employees: people
+          .filter(e => !brand || e.brand === brand)
+          .filter(e => !id || e.id === id)
+          .map(e => employeeReport(e, entries, Date.now(), back)),
+      };
+    }
   );
 
   // -------------------------------------------------------- media library ---

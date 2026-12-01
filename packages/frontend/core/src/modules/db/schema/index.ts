@@ -1,6 +1,10 @@
 export type {
   DocCustomPropertyInfo,
   DocProperties,
+  Employee,
+  EmployeeAgendaCheck,
+  EmployeeAgendaTask,
+  EmployeeTimeEntry,
   MediaLibraryFile,
 } from './schema';
 export {

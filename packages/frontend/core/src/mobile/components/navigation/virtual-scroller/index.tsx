@@ -150,7 +150,9 @@ const EntityRowShell = ({
         ? `/collection/${entry.id}`
         : entry.kind === 'tag'
           ? `/tag/${entry.id}`
-          : undefined;
+          : entry.pageDocId
+            ? `/${entry.pageDocId}`
+            : undefined;
   const Icon = useCallback(() => <RowIcon entry={entry} />, [entry]);
   return (
     <div

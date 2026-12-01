@@ -9,6 +9,10 @@ import { WorkspaceDBService } from './services/db';
 export type {
   DocCustomPropertyInfo,
   DocProperties,
+  Employee,
+  EmployeeAgendaCheck,
+  EmployeeAgendaTask,
+  EmployeeTimeEntry,
   MediaLibraryFile,
 } from './schema';
 export { WorkspaceDBService } from './services/db';

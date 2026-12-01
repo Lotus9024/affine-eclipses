@@ -46,7 +46,7 @@ export class EclipsesFilesController {
     @Param('workspaceId') workspaceId: string,
     @Param('id') id: string,
     @Res() res: Response
-  ) {
+  ): Promise<unknown> {
     const notFound = () => res.status(404).send('Arquivo não encontrado');
     if (!ID_PATTERN.test(id) || !/^[\w-]{1,64}$/.test(workspaceId)) {
       return notFound();
@@ -74,9 +74,11 @@ export class EclipsesFilesController {
         `${safe ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.name || 'arquivo')}`
       );
       body.pipe(res);
+      return undefined;
     } catch (error) {
       this.logger.error(`failed to serve file ${workspaceId}/${id}`, error);
-      if (!res.headersSent) notFound();
+      if (!res.headersSent) return notFound();
+      return undefined;
     }
   }
 }

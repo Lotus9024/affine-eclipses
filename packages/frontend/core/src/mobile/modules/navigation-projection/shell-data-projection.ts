@@ -1,3 +1,4 @@
+import { folderPage$ } from '@affine/core/components/eclipses/folder-page';
 import type { CollectionService } from '@affine/core/modules/collection';
 import type { DocsService } from '@affine/core/modules/doc';
 import type {
@@ -40,6 +41,8 @@ export type MobileShellNavigationEntry = {
   active: boolean;
   canRead?: boolean;
   canUpdate?: boolean;
+  /** EclipSes: a folder that is a page (holds a page with its name) */
+  pageDocId?: string;
 };
 
 const equalIds = (left: readonly string[], right: readonly string[]) =>
@@ -147,7 +150,8 @@ export class MobileShellDataProjection extends Service {
         cached &&
         cached.name === candidate.name &&
         cached.color === candidate.color &&
-        cached.active === candidate.active
+        cached.active === candidate.active &&
+        cached.pageDocId === candidate.pageDocId
           ? cached
           : candidate;
       this.navigationEntryCache.set(entry.key, entry);
@@ -179,12 +183,16 @@ export class MobileShellDataProjection extends Service {
       nextAncestors.add(id);
       const type = get(node.type$);
       if (type === 'folder') {
+        const page = get(folderPage$(node, this.docs));
         add({
           key: `folder:${id}`,
           kind: 'folder',
           id,
           name: get(node.name$),
-          active: false,
+          active:
+            !!page &&
+            get(this.globalContext.globalContext.docId.$) === page.docId,
+          pageDocId: page?.docId,
         });
         get(node.sortedChildren$).forEach(child =>
           visitFolder(child, nextAncestors)
@@ -324,11 +332,13 @@ export class MobileShellDataProjection extends Service {
       }
       const nextAncestors = new Set(ancestors);
       nextAncestors.add(id);
+      const page = get(folderPage$(node, this.docs));
       return {
         kind: 'folder',
         entityId: id,
         children: [
           ...get(node.sortedChildren$).flatMap(child => {
+            if (page && child.id === page.nodeId) return [];
             const projected = folderNode(child, nextAncestors);
             return projected ? [projected] : [];
           }),

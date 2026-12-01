@@ -296,7 +296,7 @@ export class DocsSearchService extends Service {
                     queries: [
                       {
                         type: 'match' as const,
-                        field: 'parentFlavour',
+                        field: 'parentFlavour' as const,
                         match: 'affine:database',
                       },
                     ],

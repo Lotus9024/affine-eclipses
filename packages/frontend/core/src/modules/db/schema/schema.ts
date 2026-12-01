@@ -33,6 +33,10 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
     updatedBy: f.string().optional(),
     // EclipSes: blob key of the page cover image
     cover: f.string().optional(),
+    // EclipSes: special page kind ('employees' list or one 'employee') and,
+    // for an employee page, the employee ID
+    eclipsesKind: f.string().optional(),
+    eclipsesEmployeeId: f.string().optional(),
   }),
   docCustomPropertyInfo: {
     id: f.string().primaryKey().optional().default(nanoid),
@@ -60,6 +64,73 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
     folder: f.string().optional(),
     createdAt: f.number().optional(),
   },
+  // EclipSes: employees ("Funcionários") of each brand
+  employees: {
+    id: f.string().primaryKey().optional().default(nanoid),
+    name: f.string(),
+    /** small square image (data URL) */
+    photo: f.string().optional(),
+    /** brand folder name, e.g. "EclipSe MM" */
+    brand: f.string().optional(),
+    /** the employee's own page */
+    pageId: f.string().optional(),
+    /** the brand's "Funcionários" page */
+    listPageId: f.string().optional(),
+    /** AFFiNE account linked to the employee (only they clock in/out) */
+    userId: f.string().optional(),
+    /** first day of the work cycle (6 = from the 6th to the 5th) */
+    cycleStartDay: f.number().optional(),
+    /** hours to work in a whole cycle */
+    monthlyHours: f.number().optional(),
+    /** working weekdays, 0 = Sunday … 6 = Saturday */
+    workDays: f.json<number[]>().optional(),
+    /** usual shift, "HH:MM" */
+    dayStart: f.string().optional(),
+    dayEnd: f.string().optional(),
+    createdAt: f.number().optional(),
+    archived: f.boolean().optional(),
+  },
+  // EclipSes: clock-in/clock-out records
+  employeeTimeEntries: {
+    id: f.string().primaryKey().optional().default(nanoid),
+    employeeId: f.string(),
+    /** ms */
+    start: f.number(),
+    /** ms; empty while the shift is open */
+    end: f.number().optional(),
+    pauseMinutes: f.number().optional(),
+    note: f.string().optional(),
+    createdBy: f.string().optional(),
+    editedBy: f.string().optional(),
+  },
+  // EclipSes: agenda tasks of an employee (recurring or for one day)
+  employeeAgenda: {
+    id: f.string().primaryKey().optional().default(nanoid),
+    employeeId: f.string(),
+    title: f.string(),
+    /** 'recurring' (on weekdays) or 'once' (on date) */
+    kind: f.string().optional(),
+    weekdays: f.json<number[]>().optional(),
+    /** "YYYY-MM-DD" for a one-day task */
+    date: f.string().optional(),
+    /** "HH:MM" */
+    time: f.string().optional(),
+    type: f.string().optional(),
+    note: f.string().optional(),
+    order: f.number().optional(),
+    archived: f.boolean().optional(),
+  },
+  // EclipSes: a task done (or not) on a day; id = `${taskId}:${date}`
+  employeeAgendaChecks: {
+    id: f.string().primaryKey(),
+    employeeId: f.string(),
+    taskId: f.string(),
+    /** "YYYY-MM-DD" */
+    date: f.string(),
+    done: f.boolean().optional(),
+    doneAt: f.number().optional(),
+    note: f.string().optional(),
+  },
   explorerIcon: {
     /**
      * ${doc|collection|folder|tag}:${id}
@@ -71,6 +142,16 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
 export type AFFiNEWorkspaceDbSchema = typeof AFFiNE_WORKSPACE_DB_SCHEMA;
 
 export type DocProperties = ORMEntity<AFFiNEWorkspaceDbSchema['docProperties']>;
+export type Employee = ORMEntity<AFFiNEWorkspaceDbSchema['employees']>;
+export type EmployeeTimeEntry = ORMEntity<
+  AFFiNEWorkspaceDbSchema['employeeTimeEntries']
+>;
+export type EmployeeAgendaTask = ORMEntity<
+  AFFiNEWorkspaceDbSchema['employeeAgenda']
+>;
+export type EmployeeAgendaCheck = ORMEntity<
+  AFFiNEWorkspaceDbSchema['employeeAgendaChecks']
+>;
 export type MediaLibraryFile = ORMEntity<
   AFFiNEWorkspaceDbSchema['mediaLibrary']
 >;

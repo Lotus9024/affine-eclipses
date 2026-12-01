@@ -32,6 +32,8 @@ import {
   RemoveFolderIcon,
   TagsIcon,
 } from '@blocksuite/icons/rc';
+import { useFolderPage } from '@affine/core/components/eclipses/folder-page';
+import { GlobalContextService } from '@affine/core/modules/global-context';
 import { useLiveData, useService, useServices } from '@toeverything/infra';
 import { difference } from 'lodash-es';
 import { useCallback, useMemo, useState } from 'react';
@@ -230,7 +232,19 @@ const NavigationPanelFolderNodeFolder = ({
     });
   }, [name, node, t]);
 
-  const children = useLiveData(node.sortedChildren$);
+  const allChildren = useLiveData(node.sortedChildren$);
+  // EclipSes: the page with the folder's name is the folder itself
+  const folderPage = useFolderPage(node);
+  const children = useMemo(
+    () =>
+      folderPage
+        ? allChildren.filter(child => child.id !== folderPage.nodeId)
+        : allChildren,
+    [allChildren, folderPage]
+  );
+  const currentDocId = useLiveData(
+    useService(GlobalContextService).globalContext.docId.$
+  );
 
   const dndData = useMemo(() => {
     if (!node.id) {
@@ -803,6 +817,9 @@ const NavigationPanelFolderNodeFolder = ({
       reorderable={reorderable}
       collapsed={collapsed}
       setCollapsed={handleCollapsedChange}
+      to={folderPage ? `/${folderPage.docId}` : undefined}
+      active={!!folderPage && currentDocId === folderPage.docId}
+      onClick={folderPage && collapsed ? () => setCollapsed(false) : undefined}
       onRename={handleRename}
       operations={finalOperations}
       canDrop={handleCanDrop}
