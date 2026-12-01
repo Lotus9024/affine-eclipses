@@ -14,6 +14,7 @@ export * from './file-size-limit-service';
 export * from './font-loader';
 export * from './generate-url-service';
 export * from './icon-picker-service';
+export * from './image-library-service';
 export * from './link-preview-service';
 export * from './native-clipboard-service';
 export * from './notification-service';

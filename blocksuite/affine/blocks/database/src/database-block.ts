@@ -14,6 +14,7 @@ import {
   CommentProviderIdentifier,
   DocModeProvider,
   FeatureFlagService,
+  ImageLibraryServiceIdentifier,
   NotificationProvider,
   type TelemetryEventMap,
   TelemetryProvider,
@@ -143,6 +144,11 @@ export class DatabaseBlockComponent extends CaptionedBlockComponent<DatabaseBloc
   private readonly dataSource = lazy(() => {
     const dataSource = new DatabaseBlockDataSource(this.model, dataSource => {
       dataSource.serviceSet(EditorHostKey, this.host);
+      // EclipSes: lets the image column upload to / pick from "Arquivos"
+      const imageLibrary = this.std.getOptional(ImageLibraryServiceIdentifier);
+      if (imageLibrary) {
+        dataSource.serviceSet(ImageLibraryServiceIdentifier, imageLibrary);
+      }
       this.std.provider
         .getAll(ExternalGroupByConfigProvider)
         .forEach(config => {

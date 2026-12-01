@@ -6,6 +6,7 @@ import { FrameworkProvider } from '@toeverything/infra';
 import { z } from 'zod';
 
 import { patchIconPickerService } from './icon-picker-service';
+import { patchImageLibraryService } from './image-library-service';
 
 const optionsSchema = z.object({
   framework: z.instanceof(FrameworkProvider).optional(),
@@ -28,5 +29,6 @@ export class AffineIconPickerExtension extends ViewExtensionProvider<AffineIconP
     }
     const { framework } = options;
     context.register(patchIconPickerService(framework));
+    context.register(patchImageLibraryService());
   }
 }
