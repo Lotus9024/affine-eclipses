@@ -178,8 +178,11 @@ const DatabaseBacklinkRow = ({
 
 export const DocDatabaseBacklinkInfo = ({
   defaultOpen,
+  openAll,
   onChange,
 }: {
+  /** EclipSes: every row section starts open (Notion-like row page) */
+  openAll?: boolean;
   defaultOpen?: {
     databaseBlockId: string;
     rowId: string;
@@ -214,12 +217,14 @@ export const DocDatabaseBacklinkInfo = ({
         <DatabaseBacklinkRow
           key={`${docId}-${rowId}`}
           defaultOpen={
-            defaultOpen?.some(
+            !!openAll ||
+            (defaultOpen?.some(
               backlink =>
                 backlink.databaseBlockId === databaseBlockId &&
                 backlink.rowId === rowId &&
                 backlink.docId === docId
-            ) ?? false
+            ) ??
+              false)
           }
           row$={row$}
           onChange={onChange}

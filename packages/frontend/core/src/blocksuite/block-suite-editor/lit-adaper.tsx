@@ -1,4 +1,5 @@
 // oxlint-disable-next-line no-restricted-imports
+import { DocDatabaseBacklinkInfo } from '@affine/core/modules/doc-info';
 import 'katex/dist/katex.min.css';
 
 import { useConfirmModal, useLitPortalFactory } from '@affine/component';
@@ -282,6 +283,16 @@ export const BlocksuiteDocEditor = forwardRef<
               onPropertyAdded={onPropertyAdded}
               onPropertyInfoChange={onPropertyInfoChange}
               defaultOpenProperty={defaultOpenProperty}
+            />
+          </div>
+        ) : null}
+        {!shared && !displayDocInfo ? (
+          // EclipSes: with "Info" hidden, a database row page (a pendência
+          // ticket, a table row) still shows its row fields, like Notion
+          <div className={styles.docPropertiesTableContainer}>
+            <DocDatabaseBacklinkInfo
+              openAll
+              onChange={onDatabasePropertyChange}
             />
           </div>
         ) : null}
