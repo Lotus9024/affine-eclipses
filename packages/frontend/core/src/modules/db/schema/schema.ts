@@ -98,6 +98,8 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
     ai: f.boolean().optional(),
     /** EclipSes: a person without time clock, shift, hours or goal (keeps the agenda) */
     noClock: f.boolean().optional(),
+    /** EclipSes: no daily agenda on this brand */
+    noAgenda: f.boolean().optional(),
   },
   // EclipSes: clock-in/clock-out records
   employeeTimeEntries: {

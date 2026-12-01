@@ -13,6 +13,8 @@ export type EmployeeForm = {
   ai?: boolean;
   /** a person without time clock, shift, hours or goal */
   noClock?: boolean;
+  /** no daily agenda */
+  noAgenda?: boolean;
 };
 
 export const EmployeesRegisterModal = ({
@@ -40,6 +42,7 @@ export const EmployeesRegisterModal = ({
   const [userId, setUserId] = useState<string | undefined>();
   const [ai, setAi] = useState(false);
   const [noClock, setNoClock] = useState(false);
+  const [noAgenda, setNoAgenda] = useState(false);
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState<File | null>(null);
 
@@ -50,6 +53,7 @@ export const EmployeesRegisterModal = ({
     setUserId(initial?.userId);
     setAi(!!initial?.ai);
     setNoClock(!!initial?.noClock);
+    setNoAgenda(!!initial?.noAgenda);
     setBusy(false);
     setFile(null);
   }, [open, initial]);
@@ -59,7 +63,14 @@ export const EmployeesRegisterModal = ({
     if (!trimmed || busy) return;
     setBusy(true);
     Promise.resolve(
-      onSubmit({ name: trimmed, photo, userId, ai, noClock: !ai && noClock })
+      onSubmit({
+        name: trimmed,
+        photo,
+        userId,
+        ai,
+        noClock: !ai && noClock,
+        noAgenda,
+      })
     )
       .then(() => {
         // the original image also goes to "Arquivos", only once saved
@@ -71,6 +82,7 @@ export const EmployeesRegisterModal = ({
   }, [
     ai,
     noClock,
+    noAgenda,
     busy,
     file,
     name,
@@ -135,6 +147,15 @@ export const EmployeesRegisterModal = ({
             </span>
           </div>
         )}
+        <div className={styles.field}>
+          <div className={styles.switchRow}>
+            <span className={styles.label}>Sem agenda</span>
+            <Switch checked={noAgenda} onChange={setNoAgenda} />
+          </div>
+          <span className={styles.hint}>
+            Esconde a agenda do dia neste cadastro.
+          </span>
+        </div>
         <div className={styles.footer}>
           <Button onClick={() => onOpenChange(false)}>Cancelar</Button>
           <Button

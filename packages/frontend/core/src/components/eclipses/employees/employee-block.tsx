@@ -525,16 +525,18 @@ export const EmployeeBlock = ({
             <div className={styles.divider} />
           </>
         )}
-        <AgendaSection
-          employeeId={employeeId}
-          now={now}
-          canAct={canAct}
-          isManager={viewer.isManager}
-        />
+        {employee.noAgenda ? null : (
+          <AgendaSection
+            employeeId={employeeId}
+            now={now}
+            canAct={canAct}
+            isManager={viewer.isManager}
+          />
+        )}
 
         {noClock ? null : (
           <>
-            <div className={styles.divider} />
+            {employee.noAgenda ? null : <div className={styles.divider} />}
             <Section employeeId={employeeId} part="shift" title="Expediente">
               <div className={styles.sectionFoot}>
                 <div className={styles.lines}>
