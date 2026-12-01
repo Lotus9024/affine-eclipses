@@ -1,8 +1,11 @@
-// EclipSes: "Config" of an employee's shift — cycle, goal, work days, usual
-// hours, linked account and (for managers) the records of a cycle to fix.
+// EclipSes: "Config" of an employee's shift (only on "Funcionários", for
+// managers) — cycle and goal, work days and usual hours, linked account and
+// the records of a cycle to fix. Settings are saved with "Salvar"; records are
+// fixed/removed right away (each with its own dialog).
 import {
   Button,
   IconButton,
+  Input,
   Menu,
   MenuItem,
   Modal,
@@ -16,11 +19,11 @@ import {
   EditIcon,
   MoreHorizontalIcon,
 } from '@blocksuite/icons/rc';
-import { useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import * as styles from './employee-block.css';
+import { TimeField } from './employee-pickers';
 import {
-  DraftInput,
   EMPTY,
   MemberLine,
   MemberPicker,
@@ -39,55 +42,35 @@ import {
   workDaysOf,
 } from './model';
 
-const NumberInput = ({
-  value,
-  onCommit,
-  min,
-  max,
-  placeholder,
-  step,
-}: {
-  value: number | null | undefined;
-  onCommit: (value: number | undefined) => void;
-  min?: number;
-  max?: number;
-  placeholder?: string;
-  step?: number;
-}) => {
-  const [draft, setDraft] = useState(value == null ? '' : String(value));
-  useEffect(() => setDraft(value == null ? '' : String(value)), [value]);
-  const commit = () => {
-    const trimmed = draft.trim().replace(',', '.');
-    if (!trimmed) return onCommit(undefined);
-    let n = Number(trimmed);
-    if (!Number.isFinite(n))
-      return setDraft(value == null ? '' : String(value));
-    if (min !== undefined) n = Math.max(min, n);
-    if (max !== undefined) n = Math.min(max, n);
-    if (n !== value) onCommit(n);
-    setDraft(String(n));
-  };
-  return (
-    <input
-      className={styles.inputSmall}
-      type="number"
-      inputMode="decimal"
-      value={draft}
-      min={min}
-      max={max}
-      step={step}
-      placeholder={placeholder}
-      onChange={e => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={e => {
-        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-      }}
-    />
-  );
-};
-
 const cycleText = (day: number) =>
   day <= 1 ? 'do dia 1 ao fim do mês' : `do dia ${day} ao dia ${day - 1}`;
+
+/** "6" → 6 within [min, max]; empty → null; invalid → undefined */
+const readNumber = (text: string, min: number, max: number) => {
+  const trimmed = text.trim().replace(',', '.');
+  if (!trimmed) return null;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n)) return undefined;
+  return Math.min(max, Math.max(min, n));
+};
+
+const ConfigSection = ({
+  title,
+  extra,
+  children,
+}: {
+  title: string;
+  extra?: ReactNode;
+  children: ReactNode;
+}) => (
+  <section className={styles.configSection}>
+    <div className={styles.configTitle}>
+      {title}
+      {extra}
+    </div>
+    {children}
+  </section>
+);
 
 const LinkedAccount = ({
   userId,
@@ -111,7 +94,7 @@ const LinkedAccount = ({
         />
         <div>
           <Button variant="plain" onClick={() => setPicking(false)}>
-            Cancelar
+            Voltar
           </Button>
         </div>
       </div>
@@ -128,14 +111,14 @@ const LinkedAccount = ({
           </span>
         )
       ) : (
-        <span className={styles.muted}>Nenhuma</span>
+        <span className={styles.muted}>Nenhuma conta vinculada</span>
       )}
       <Button onClick={() => setPicking(true)}>
         {userId ? 'Trocar' : 'Vincular'}
       </Button>
       {userId ? (
         <Button variant="plain" onClick={() => onChange(undefined)}>
-          Remover
+          Desvincular
         </Button>
       ) : null}
     </div>
@@ -149,14 +132,12 @@ const Records = ({
   employee,
   entries,
   now,
-  isManager,
   onEdit,
   onRemove,
 }: {
   employee: Employee;
   entries: EmployeeTimeEntry[];
   now: Date;
-  isManager: boolean;
   onEdit: (entry: EmployeeTimeEntry) => void;
   onRemove: (id: string) => void;
 }) => {
@@ -207,35 +188,34 @@ const Records = ({
   };
 
   return (
-    <div className={styles.configGroup}>
-      <div className={styles.configTitle}>
-        Registros
+    <ConfigSection
+      title="Registros do ciclo"
+      extra={
         <div className={styles.nav}>
           <IconButton
             size="20"
+            icon={<ArrowLeftSmallIcon />}
             onClick={() => setOffset(o => o - 1)}
             aria-label="Ciclo anterior"
-          >
-            <ArrowLeftSmallIcon />
-          </IconButton>
-          <button
-            type="button"
+          />
+          <Button
+            variant="plain"
             className={styles.navLabel}
             onClick={() => setOffset(0)}
-            title="Voltar para o ciclo atual"
+            tooltip={offset ? 'Voltar para o ciclo atual' : undefined}
           >
             {formatDate(summary.start)} – {formatDate(lastDay)}
-          </button>
+          </Button>
           <IconButton
             size="20"
+            icon={<ArrowRightSmallIcon />}
             disabled={offset >= 0}
             onClick={() => setOffset(o => Math.min(0, o + 1))}
             aria-label="Próximo ciclo"
-          >
-            <ArrowRightSmallIcon />
-          </IconButton>
+          />
         </div>
-      </div>
+      }
+    >
       <span className={styles.muted}>
         {formatMinutes(summary.workedMinutes)}
         {summary.targetMinutes
@@ -274,35 +254,31 @@ const Records = ({
                 <span className={styles.recordTotal}>
                   {formatMinutes(entryMinutes(entry, now.getTime()))}
                 </span>
-                {isManager ? (
-                  <Menu
-                    items={
-                      <>
-                        <MenuItem
-                          prefixIcon={<EditIcon />}
-                          onSelect={() => onEdit(entry)}
-                        >
-                          Corrigir
-                        </MenuItem>
-                        <MenuItem
-                          type="danger"
-                          prefixIcon={<DeleteIcon />}
-                          onSelect={() => askRemove(entry)}
-                        >
-                          Excluir
-                        </MenuItem>
-                      </>
-                    }
-                  >
-                    <IconButton
-                      size="16"
-                      icon={<MoreHorizontalIcon />}
-                      aria-label="Ações do registro"
-                    />
-                  </Menu>
-                ) : (
-                  <span />
-                )}
+                <Menu
+                  items={
+                    <>
+                      <MenuItem
+                        prefixIcon={<EditIcon />}
+                        onSelect={() => onEdit(entry)}
+                      >
+                        Corrigir
+                      </MenuItem>
+                      <MenuItem
+                        type="danger"
+                        prefixIcon={<DeleteIcon />}
+                        onSelect={() => askRemove(entry)}
+                      >
+                        Excluir
+                      </MenuItem>
+                    </>
+                  }
+                >
+                  <IconButton
+                    size="20"
+                    icon={<MoreHorizontalIcon />}
+                    aria-label="Ações do registro"
+                  />
+                </Menu>
               </div>
             );
           })
@@ -310,9 +286,27 @@ const Records = ({
           <div className={styles.empty}>Nenhum registro neste ciclo.</div>
         )}
       </div>
-    </div>
+    </ConfigSection>
   );
 };
+
+type Draft = {
+  cycle: string;
+  hours: string;
+  workDays: number[];
+  dayStart: string;
+  dayEnd: string;
+  userId?: string;
+};
+
+const draftOf = (employee: Employee): Draft => ({
+  cycle: String(employee.cycleStartDay ?? DEFAULT_CYCLE_START),
+  hours: employee.monthlyHours == null ? '' : String(employee.monthlyHours),
+  workDays: [...workDaysOf(employee)],
+  dayStart: employee.dayStart ?? '',
+  dayEnd: employee.dayEnd ?? '',
+  userId: employee.userId ?? undefined,
+});
 
 export const EmployeeConfigDialog = ({
   open,
@@ -320,7 +314,6 @@ export const EmployeeConfigDialog = ({
   employee,
   entries,
   now,
-  isManager,
   onUpdate,
   onEditEntry,
   onRemoveEntry,
@@ -330,101 +323,157 @@ export const EmployeeConfigDialog = ({
   employee: Employee;
   entries: EmployeeTimeEntry[];
   now: Date;
-  isManager: boolean;
   onUpdate: (patch: Partial<Employee>) => void;
   onEditEntry: (entry: EmployeeTimeEntry) => void;
   onRemoveEntry: (id: string) => void;
 }) => {
-  const cycleDay = employee.cycleStartDay ?? DEFAULT_CYCLE_START;
+  const [draft, setDraft] = useState<Draft>(() => draftOf(employee));
+  // a fresh copy every time it opens
+  useEffect(() => {
+    if (open) setDraft(draftOf(employee));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, employee.id]);
+  const set = (patch: Partial<Draft>) => setDraft(d => ({ ...d, ...patch }));
+
+  const cycle = readNumber(draft.cycle, 1, 28);
+  const hours = readNumber(draft.hours, 0, 744);
+  const problem =
+    cycle == null
+      ? 'Informe o dia de início do ciclo (1 a 28).'
+      : hours === undefined
+        ? 'Horas do mês inválidas.'
+        : !draft.workDays.length
+          ? 'Escolha ao menos um dia de expediente.'
+          : !!draft.dayStart !== !!draft.dayEnd
+            ? 'Informe o início e o fim do horário (ou nenhum).'
+            : null;
+
+  const save = () => {
+    if (problem || cycle == null) return;
+    const patch: Partial<Employee> = {};
+    const cycleDay = Math.round(cycle);
+    if (cycleDay !== (employee.cycleStartDay ?? DEFAULT_CYCLE_START)) {
+      patch.cycleStartDay = cycleDay;
+    }
+    const monthly = hours ?? undefined;
+    if (monthly !== (employee.monthlyHours ?? undefined)) {
+      patch.monthlyHours = monthly ?? EMPTY;
+    }
+    if (draft.workDays.join() !== workDaysOf(employee).join()) {
+      patch.workDays = draft.workDays;
+    }
+    if (draft.dayStart !== (employee.dayStart ?? '')) {
+      patch.dayStart = draft.dayStart || EMPTY;
+    }
+    if (draft.dayEnd !== (employee.dayEnd ?? '')) {
+      patch.dayEnd = draft.dayEnd || EMPTY;
+    }
+    if ((draft.userId ?? null) !== (employee.userId ?? null)) {
+      patch.userId = draft.userId ?? EMPTY;
+    }
+    if (Object.keys(patch).length) onUpdate(patch);
+    onClose();
+  };
+
+  const cycleDay = cycle == null ? DEFAULT_CYCLE_START : Math.round(cycle);
+
   return (
     <Modal
       open={open}
       onOpenChange={(next: boolean) => !next && onClose()}
-      title={isManager ? `Expediente de ${employee.name}` : 'Registros'}
+      title={`Expediente de ${employee.name}`}
       width={560}
       contentOptions={{
-        style: { maxWidth: 'calc(100vw - 32px)', maxHeight: '86vh' },
+        style: {
+          maxWidth: 'calc(100vw - 32px)',
+          maxHeight: '86vh',
+          display: 'flex',
+          flexDirection: 'column',
+        },
       }}
     >
-      <div className={styles.configBody} style={{ overflowY: 'auto' }}>
-        {isManager ? (
-          <>
-            <div className={styles.configGrid}>
-              <label className={styles.field}>
-                Início do ciclo
-                <div className={styles.inline}>
-                  <NumberInput
-                    value={cycleDay}
-                    min={1}
-                    max={28}
-                    step={1}
-                    onCommit={day =>
-                      onUpdate({
-                        cycleStartDay: Math.round(day ?? DEFAULT_CYCLE_START),
-                      })
-                    }
-                  />
-                  <span className={styles.hint}>{cycleText(cycleDay)}</span>
-                </div>
-              </label>
-              <label className={styles.field}>
-                Horas do mês
-                <div className={styles.inline}>
-                  <NumberInput
-                    value={employee.monthlyHours}
-                    min={0}
-                    max={744}
-                    placeholder="—"
-                    onCommit={hours =>
-                      onUpdate({ monthlyHours: hours ?? EMPTY })
-                    }
-                  />
-                  <span className={styles.hint}>meta por ciclo</span>
-                </div>
-              </label>
-              <div className={styles.field}>
-                Horário habitual
-                <div className={styles.inline}>
-                  <DraftInput
-                    className={styles.inputTime}
-                    type="time"
-                    value={employee.dayStart ?? ''}
-                    onCommit={v => onUpdate({ dayStart: v || EMPTY })}
-                  />
-                  <span className={styles.hint}>às</span>
-                  <DraftInput
-                    className={styles.inputTime}
-                    type="time"
-                    value={employee.dayEnd ?? ''}
-                    onCommit={v => onUpdate({ dayEnd: v || EMPTY })}
-                  />
-                </div>
-              </div>
-            </div>
-            <div className={styles.field}>
-              Dias de expediente
-              <WeekdayChips
-                value={workDaysOf(employee)}
-                onChange={workDays => workDays.length && onUpdate({ workDays })}
+      <div className={styles.configBody}>
+        <ConfigSection title="Ciclo e meta">
+          <div className={styles.configGrid}>
+            <label className={styles.field}>
+              Dia de início do ciclo
+              <Input
+                value={draft.cycle}
+                inputMode="numeric"
+                maxLength={2}
+                onChange={v => set({ cycle: v.replace(/\D/g, '') })}
+                endFix={
+                  <span className={styles.inputSuffix}>
+                    {cycleText(cycleDay)}
+                  </span>
+                }
+              />
+            </label>
+            <label className={styles.field}>
+              Horas do mês
+              <Input
+                value={draft.hours}
+                inputMode="decimal"
+                placeholder="Sem meta"
+                onChange={v => set({ hours: v.replace(/[^\d.,]/g, '') })}
+                endFix={<span className={styles.inputSuffix}>h por ciclo</span>}
+              />
+            </label>
+          </div>
+        </ConfigSection>
+
+        <ConfigSection title="Dias e horário">
+          <div className={styles.field}>
+            Dias de expediente
+            <WeekdayChips
+              value={draft.workDays}
+              onChange={workDays => set({ workDays })}
+            />
+          </div>
+          <div className={styles.field}>
+            Horário habitual
+            <div className={styles.timeRange}>
+              <TimeField
+                value={draft.dayStart}
+                onChange={dayStart => set({ dayStart })}
+                allowClear
+                label="Início"
+              />
+              <span>às</span>
+              <TimeField
+                value={draft.dayEnd}
+                onChange={dayEnd => set({ dayEnd })}
+                allowClear
+                label="Fim"
               />
             </div>
-            <div className={styles.field}>
-              Conta vinculada (só ela e os gestores batem o ponto)
-              <LinkedAccount
-                userId={employee.userId}
-                onChange={userId => onUpdate({ userId: userId ?? EMPTY })}
-              />
-            </div>
-          </>
-        ) : null}
+          </div>
+        </ConfigSection>
+
+        <ConfigSection title="Conta">
+          <span className={styles.hint}>
+            Só a conta vinculada e os gestores batem o ponto.
+          </span>
+          <LinkedAccount
+            userId={draft.userId}
+            onChange={userId => set({ userId })}
+          />
+        </ConfigSection>
+
         <Records
           employee={employee}
           entries={entries}
           now={now}
-          isManager={isManager}
           onEdit={onEditEntry}
           onRemove={onRemoveEntry}
         />
+      </div>
+      <div className={styles.configFooter}>
+        {problem ? <span className={styles.footerError}>{problem}</span> : null}
+        <Button onClick={onClose}>Cancelar</Button>
+        <Button variant="primary" onClick={save} disabled={!!problem}>
+          Salvar
+        </Button>
       </div>
     </Modal>
   );

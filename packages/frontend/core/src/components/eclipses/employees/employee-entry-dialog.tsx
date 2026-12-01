@@ -1,10 +1,11 @@
 // EclipSes: small dialog to clock in/out (time prefilled with "now", editable
 // in case one forgot) and for a manager to fix a record.
-import { Button, Modal } from '@affine/component';
+import { Button, Input, Modal } from '@affine/component';
 import type { EmployeeTimeEntry } from '@affine/core/modules/db';
 import { useEffect, useMemo, useState } from 'react';
 
 import * as styles from './employee-block.css';
+import { DateField, TimeField } from './employee-pickers';
 import { dayKey, formatMinutes, parseDayKey, timeOnDay } from './model';
 
 export type EntryDialogMode = 'start' | 'end' | 'edit';
@@ -114,73 +115,54 @@ export const EmployeeEntryDialog = ({
           : undefined
       }
     >
-      <div
-        className={styles.form}
-        onKeyDown={e => {
-          if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
-            e.preventDefault();
-            save();
-          }
-        }}
-      >
+      <div className={styles.form}>
         {showStart ? (
           <div className={styles.fieldRow}>
-            <label className={styles.field}>
+            <div className={styles.field}>
               Data da entrada
-              <input
-                className={styles.input}
-                type="date"
-                value={startDate}
-                onChange={e => setStartDate(e.target.value)}
-              />
-            </label>
-            <label className={styles.field}>
+              <DateField value={startDate} onChange={setStartDate} />
+            </div>
+            <div className={styles.field}>
               Entrada
-              <input
-                className={styles.input}
-                type="time"
+              <TimeField
                 value={startTime}
-                onChange={e => setStartTime(e.target.value)}
-                autoFocus
+                onChange={setStartTime}
+                label="Entrada"
               />
-            </label>
+            </div>
           </div>
         ) : null}
         {showEnd ? (
           <div className={styles.fieldRow}>
-            <label className={styles.field}>
+            <div className={styles.field}>
               Data da saída
-              <input
-                className={styles.input}
-                type="date"
+              <DateField
                 value={endDate}
-                onChange={e => setEndDate(e.target.value)}
+                onChange={setEndDate}
+                placeholder="Mesmo dia"
               />
-            </label>
-            <label className={styles.field}>
+            </div>
+            <div className={styles.field}>
               Saída
-              <input
-                className={styles.input}
-                type="time"
+              <TimeField
                 value={endTime}
-                onChange={e => setEndTime(e.target.value)}
-                autoFocus={mode === 'end'}
+                onChange={setEndTime}
+                allowClear={mode === 'edit'}
+                placeholder={mode === 'edit' ? 'Em aberto' : '--:--'}
+                label="Saída"
               />
-            </label>
+            </div>
           </div>
         ) : null}
         {showEnd ? (
           <label className={styles.field}>
             Pausa (minutos, opcional)
-            <input
-              className={styles.input}
-              type="number"
+            <Input
               inputMode="numeric"
-              min={0}
-              step={5}
               placeholder="0"
               value={pause}
-              onChange={e => setPause(e.target.value)}
+              onChange={v => setPause(v.replace(/\D/g, '').slice(0, 4))}
+              onEnter={save}
             />
           </label>
         ) : null}

@@ -1,6 +1,7 @@
 // EclipSes: panel of the brand's "Funcionários" page — register employees and
 // show one block per employee (clock, hours, agenda, shift).
 import {
+  Button,
   IconType,
   MenuItem,
   MenuSeparator,
@@ -198,14 +199,9 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
       <div className={styles.root} data-eclipses-employees-panel>
         {isManager ? (
           <div className={styles.toolbar}>
-            <button
-              type="button"
-              className={styles.quietButton}
-              onClick={() => setRegistering(true)}
-            >
-              <PlusIcon />
+            <Button prefix={<PlusIcon />} onClick={() => setRegistering(true)}>
               Cadastrar funcionário
-            </button>
+            </Button>
           </div>
         ) : null}
 

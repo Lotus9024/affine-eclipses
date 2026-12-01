@@ -2,7 +2,7 @@
 // and its dialogs.
 import { cssVar } from '@toeverything/theme';
 import { cssVarV2 } from '@toeverything/theme/v2';
-import { globalStyle, style, styleVariants } from '@vanilla-extract/css';
+import { style, styleVariants } from '@vanilla-extract/css';
 
 const mobile = 'screen and (max-width: 640px)';
 const soft = 'color-mix(in srgb, currentColor 6%, transparent)';
@@ -37,28 +37,6 @@ export const toolbar = style({
   display: 'flex',
   justifyContent: 'flex-end',
   minHeight: 28,
-});
-
-export const quietButton = style({
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 4,
-  height: 28,
-  padding: '0 10px',
-  border: 'none',
-  borderRadius: 6,
-  background: 'transparent',
-  color: secondary,
-  font: 'inherit',
-  fontSize: 13,
-  cursor: 'pointer',
-  whiteSpace: 'nowrap',
-  flexShrink: 0,
-  touchAction: 'manipulation',
-  WebkitTapHighlightColor: 'transparent',
-  selectors: {
-    '&:hover': { background: soft, color: cssVarV2('text/primary') },
-  },
 });
 
 export const empty = style({
@@ -137,29 +115,6 @@ export const headActions = style({
   gap: 6,
   flexShrink: 0,
 });
-// bigger "⋯" next to the chevron
-globalStyle(`${headActions} svg`, { width: 24, height: 24 });
-
-export const chevron = style({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 36,
-  height: 36,
-  padding: 0,
-  border: 'none',
-  borderRadius: 8,
-  background: 'transparent',
-  color: tertiary,
-  cursor: 'pointer',
-  fontSize: 28,
-  flexShrink: 0,
-  transition: 'transform .18s ease',
-  selectors: {
-    '&:hover': { background: soft, color: secondary },
-    '&[data-collapsed="true"]': { transform: 'rotate(-90deg)' },
-  },
-});
 
 export const body = style({
   display: 'flex',
@@ -228,33 +183,14 @@ export const cardSub = style({
   '@media': { [mobile]: { fontSize: 11 } },
 });
 
-export const clockButton = style([
-  quietButton,
-  {
-    marginTop: 6,
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
-    minWidth: 110,
-    height: 26,
-    padding: '0 12px',
-    fontSize: 12,
-    fontWeight: 500,
-    color: cssVarV2('text/primary'),
-    background: cssVarV2('layer/background/primary'),
-    border: `1px solid ${line}`,
-    selectors: {
-      '&[data-live="false"], &[data-live="false"]:hover': {
-        background: cssVarV2('button/primary'),
-        borderColor: cssVarV2('button/primary'),
-        color: cssVarV2('button/pureWhiteText'),
-      },
-      '&[data-live="false"]:hover': { filter: 'brightness(1.08)' },
-    },
-    '@media': {
-      [mobile]: { alignSelf: 'stretch', minWidth: 0, padding: '0 6px' },
-    },
+export const clockButton = style({
+  marginTop: 8,
+  alignSelf: 'flex-start',
+  minWidth: 110,
+  '@media': {
+    [mobile]: { alignSelf: 'stretch', minWidth: 0, padding: '0 6px' },
   },
-]);
+});
 
 export const dot = style({
   width: 8,
@@ -417,29 +353,6 @@ export const field = style({
   color: secondary,
 });
 
-export const input = style({
-  height: 34,
-  padding: '0 10px',
-  borderRadius: 8,
-  border: `1px solid ${line}`,
-  background: cssVarV2('layer/background/primary'),
-  color: cssVarV2('text/primary'),
-  fontSize: 14,
-  outline: 'none',
-  minWidth: 0,
-  width: '100%',
-  boxSizing: 'border-box',
-  fontFamily: 'inherit',
-  colorScheme: 'light dark',
-  selectors: {
-    '&:focus': { borderColor: cssVarV2('button/primary') },
-    '&::placeholder': { color: cssVarV2('text/placeholder') },
-  },
-});
-
-export const inputSmall = style([input, { width: 84 }]);
-export const inputTime = style([input, { width: 116 }]);
-
 export const inline = style({
   display: 'flex',
   alignItems: 'center',
@@ -473,15 +386,20 @@ export const switchRow = style({
 export const configBody = style({
   display: 'flex',
   flexDirection: 'column',
-  gap: 22,
-  padding: '4px 0 8px',
+  gap: 0,
+  padding: '4px 0 0',
+  overflowY: 'auto',
+  minHeight: 0,
 });
 
-export const configGroup = style({
+export const configSection = style({
   display: 'flex',
   flexDirection: 'column',
   gap: 12,
   minWidth: 0,
+  padding: '16px 0',
+  borderTop: `1px solid ${line}`,
+  selectors: { '&:first-child': { borderTop: 'none', paddingTop: 4 } },
 });
 
 export const configTitle = style({
@@ -494,13 +412,34 @@ export const configTitle = style({
   alignItems: 'center',
   justifyContent: 'space-between',
   gap: 8,
-  minHeight: 26,
+  minHeight: 24,
+  flexWrap: 'wrap',
 });
 
 export const configGrid = style({
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
+  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
   gap: 14,
+  '@media': { [mobile]: { gridTemplateColumns: 'minmax(0, 1fr)' } },
+});
+
+export const timeRange = style({
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+  maxWidth: 320,
+  alignItems: 'center',
+  gap: 8,
+  color: tertiary,
+  fontSize: 12,
+});
+
+export const configFooter = style({
+  display: 'flex',
+  justifyContent: 'flex-end',
+  flexWrap: 'wrap',
+  gap: 8,
+  paddingTop: 16,
+  borderTop: `1px solid ${line}`,
 });
 
 export const nav = style({
@@ -513,18 +452,10 @@ export const nav = style({
 });
 
 export const navLabel = style({
-  minWidth: 96,
-  textAlign: 'center',
+  minWidth: 104,
   fontSize: 13,
-  fontWeight: 500,
+  fontVariantNumeric: 'tabular-nums',
   color: secondary,
-  background: 'none',
-  border: 'none',
-  cursor: 'pointer',
-  padding: '2px 6px',
-  borderRadius: 4,
-  fontFamily: 'inherit',
-  selectors: { '&:hover': { background: soft } },
 });
 
 export const records = style({ display: 'flex', flexDirection: 'column' });
@@ -561,6 +492,17 @@ export const recordTotal = style({ fontWeight: 600, textAlign: 'right' });
 
 export const openText = style({ color: '#2fb36d', fontWeight: 500 });
 
-globalStyle(`${form} input[type="time"], ${form} input[type="date"]`, {
-  colorScheme: 'light dark',
+export const inputSuffix = style({
+  paddingRight: 10,
+  fontSize: 12,
+  color: tertiary,
+  whiteSpace: 'nowrap',
+});
+
+export const footerError = style({
+  flex: 1,
+  alignSelf: 'center',
+  minWidth: 0,
+  fontSize: 12,
+  color: cssVarV2('status/error'),
 });

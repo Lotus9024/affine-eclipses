@@ -2,6 +2,7 @@
 // employee's own page — header (photo, name, today), 3 small cards (clock,
 // hours, % of the goal), the day's Agenda and a short Expediente summary.
 import {
+  Button,
   Checkbox,
   IconButton,
   Menu,
@@ -14,11 +15,11 @@ import type {
   EmployeeTimeEntry,
 } from '@affine/core/modules/db';
 import {
-  ArrowDownSmallIcon,
   DeleteIcon,
   EditIcon,
   MoreHorizontalIcon,
   PlusIcon,
+  SettingsIcon,
 } from '@blocksuite/icons/rc';
 import {
   type ReactNode,
@@ -35,6 +36,7 @@ import {
   type EntryDialogResult,
   EmployeeEntryDialog,
 } from './employee-entry-dialog';
+import { Collapse, CollapseButton } from './employee-pickers';
 import { EmployeeTaskDialog, type TaskDraft } from './employee-task-dialog';
 import { EmployeePhoto } from './employees-shared';
 import {
@@ -138,30 +140,6 @@ const todayText = (now: Date) =>
     month: 'long',
   });
 
-const Chevron = ({
-  collapsed,
-  onClick,
-  label,
-}: {
-  collapsed: boolean;
-  onClick: () => void;
-  label: string;
-}) => (
-  <button
-    type="button"
-    className={styles.chevron}
-    data-collapsed={collapsed}
-    aria-expanded={!collapsed}
-    aria-label={label}
-    onClick={e => {
-      e.stopPropagation();
-      onClick();
-    }}
-  >
-    <ArrowDownSmallIcon />
-  </button>
-);
-
 const Section = ({
   employeeId,
   part,
@@ -183,13 +161,15 @@ const Section = ({
           {title}
           {extra ? <span className={styles.sectionCount}>{extra}</span> : null}
         </span>
-        <Chevron
+        <CollapseButton
           collapsed={collapsed}
           onClick={toggle}
           label={collapsed ? `Mostrar ${title}` : `Recolher ${title}`}
         />
       </div>
-      {collapsed ? null : <div className={styles.sectionBody}>{children}</div>}
+      <Collapse collapsed={collapsed} className={styles.sectionBody}>
+        {children}
+      </Collapse>
     </section>
   );
 };
@@ -337,14 +317,12 @@ const AgendaSection = ({
           {list.length ? '' : 'Nenhuma tarefa hoje.'}
         </span>
         {canAct ? (
-          <button
-            type="button"
-            className={styles.quietButton}
+          <Button
+            prefix={<PlusIcon />}
             onClick={() => setDialog({ task: null })}
           >
-            <PlusIcon />
             Nova
-          </button>
+          </Button>
         ) : null}
       </div>
       <EmployeeTaskDialog
@@ -386,6 +364,8 @@ export const EmployeeBlock = ({
   const [dialog, setDialog] = useState<EntryDialogMode | null>(null);
   const [editing, setEditing] = useState<EmployeeTimeEntry | null>(null);
   const [config, setConfig] = useState(false);
+  // the shift settings live only on "Funcionários", for managers
+  const canConfig = variant === 'list' && viewer.isManager;
 
   const current = useMemo(() => openEntry(entries), [entries]);
   const summary = useMemo(
@@ -460,13 +440,14 @@ export const EmployeeBlock = ({
           {menu ? (
             <Menu items={menu}>
               <IconButton
-                size="20"
+                size="24"
                 icon={<MoreHorizontalIcon />}
                 aria-label="Mais ações"
               />
             </Menu>
           ) : null}
-          <Chevron
+          <CollapseButton
+            size="24"
             collapsed={collapsed}
             onClick={toggle}
             label={collapsed ? 'Mostrar' : 'Recolher'}
@@ -474,127 +455,123 @@ export const EmployeeBlock = ({
         </div>
       </div>
 
-      {collapsed ? null : (
-        <div className={styles.body}>
-          <div className={styles.cards}>
-            <div className={styles.card}>
-              <span className={styles.cardLabel}>Ponto</span>
-              <span className={styles.cardValue}>
-                <span
-                  className={
-                    current ? `${styles.dot} ${styles.dotLive}` : styles.dot
-                  }
-                />
-                <span className={styles.cardStatus}>
-                  {current ? 'Ativo' : 'Fora'}
+      <Collapse collapsed={collapsed} className={styles.body}>
+        <div className={styles.cards}>
+          <div className={styles.card}>
+            <span className={styles.cardLabel}>Ponto</span>
+            <span className={styles.cardValue}>
+              <span
+                className={
+                  current ? `${styles.dot} ${styles.dotLive}` : styles.dot
+                }
+              />
+              <span className={styles.cardStatus}>
+                {current ? 'Ativo' : 'Fora'}
+              </span>
+            </span>
+            <span className={styles.cardSub}>
+              {current
+                ? `desde ${formatTime(current.start)} · ${formatMinutes(
+                    entryMinutes(current, now.getTime())
+                  )}`
+                : last?.end
+                  ? `último ${formatDate(new Date(last.start))}`
+                  : 'sem registros'}
+            </span>
+            {/* clocking in/out only on the employee's own page */}
+            {canAct && variant === 'page' ? (
+              <Button
+                variant="primary"
+                className={styles.clockButton}
+                onClick={() => setDialog(current ? 'end' : 'start')}
+              >
+                {current ? 'Acabar' : 'Começar'}
+              </Button>
+            ) : null}
+          </div>
+          <div className={styles.card}>
+            <span className={styles.cardLabel}>Horas</span>
+            <span className={styles.cardValue}>
+              {formatMinutes(summary.workedMinutes)}
+            </span>
+            <span className={styles.cardSub}>
+              {hasGoal ? `de ${hours(summary.targetMinutes)}` : 'sem meta'}
+            </span>
+          </div>
+          <div className={styles.card}>
+            <span className={styles.cardLabel}>Meta</span>
+            <span className={`${styles.cardValue} ${styles.tone[tone]}`}>
+              {summary.goalPercent === null
+                ? '—'
+                : `${Math.round(summary.goalPercent)}%`}
+            </span>
+            <span className={styles.cardSub}>
+              {hasGoal
+                ? `esperado ${Math.round(summary.expectedMinutes / 60)}h`
+                : 'sem meta'}
+            </span>
+          </div>
+        </div>
+
+        <div className={styles.divider} />
+        <AgendaSection
+          employeeId={employeeId}
+          now={now}
+          canAct={canAct}
+          isManager={viewer.isManager}
+        />
+
+        <div className={styles.divider} />
+        <Section employeeId={employeeId} part="shift" title="Expediente">
+          <div className={styles.sectionFoot}>
+            <div className={styles.lines}>
+              <span>
+                <span className={styles.lineStrong}>
+                  Ciclo {formatDate(summary.start)} – {formatDate(lastDay)}
                 </span>
+                {' · '}
+                {left === 1
+                  ? '1 dia de expediente restante'
+                  : `${left} dias de expediente restantes`}
               </span>
-              <span className={styles.cardSub}>
-                {current
-                  ? `desde ${formatTime(current.start)} · ${formatMinutes(
-                      entryMinutes(current, now.getTime())
-                    )}`
-                  : last?.end
-                    ? `último ${formatDate(new Date(last.start))}`
-                    : 'sem registros'}
+              <span>
+                {shift ? (
+                  <>
+                    Turno habitual{' '}
+                    <span className={styles.lineStrong}>{shift}</span> · {days}
+                  </>
+                ) : (
+                  <>Expediente {days}</>
+                )}
               </span>
-              {canAct ? (
-                <button
-                  type="button"
-                  className={styles.clockButton}
-                  data-live={!!current}
-                  onClick={() => setDialog(current ? 'end' : 'start')}
-                >
-                  {current ? 'Acabar' : 'Começar'}
-                </button>
+              {viewer.isManager && !employee.userId ? (
+                <span className={styles.warnText}>Sem conta vinculada</span>
               ) : null}
             </div>
-            <div className={styles.card}>
-              <span className={styles.cardLabel}>Horas</span>
-              <span className={styles.cardValue}>
-                {formatMinutes(summary.workedMinutes)}
-              </span>
-              <span className={styles.cardSub}>
-                {hasGoal ? `de ${hours(summary.targetMinutes)}` : 'sem meta'}
-              </span>
-            </div>
-            <div className={styles.card}>
-              <span className={styles.cardLabel}>Meta</span>
-              <span className={`${styles.cardValue} ${styles.tone[tone]}`}>
-                {summary.goalPercent === null
-                  ? '—'
-                  : `${Math.round(summary.goalPercent)}%`}
-              </span>
-              <span className={styles.cardSub}>
-                {hasGoal
-                  ? `esperado ${Math.round(summary.expectedMinutes / 60)}h`
-                  : 'sem meta'}
-              </span>
-            </div>
+            {canConfig ? (
+              <Button prefix={<SettingsIcon />} onClick={() => setConfig(true)}>
+                Config
+              </Button>
+            ) : null}
           </div>
+        </Section>
+      </Collapse>
 
-          <div className={styles.divider} />
-          <AgendaSection
-            employeeId={employeeId}
-            now={now}
-            canAct={canAct}
-            isManager={viewer.isManager}
-          />
-
-          <div className={styles.divider} />
-          <Section employeeId={employeeId} part="shift" title="Expediente">
-            <div className={styles.sectionFoot}>
-              <div className={styles.lines}>
-                <span>
-                  <span className={styles.lineStrong}>
-                    Ciclo {formatDate(summary.start)} – {formatDate(lastDay)}
-                  </span>
-                  {' · '}
-                  {left === 1
-                    ? '1 dia de expediente restante'
-                    : `${left} dias de expediente restantes`}
-                </span>
-                <span>
-                  {shift ? (
-                    <>
-                      Turno habitual{' '}
-                      <span className={styles.lineStrong}>{shift}</span> ·{' '}
-                      {days}
-                    </>
-                  ) : (
-                    <>Expediente {days}</>
-                  )}
-                </span>
-                {viewer.isManager && !employee.userId ? (
-                  <span className={styles.warnText}>Sem conta vinculada</span>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                className={styles.quietButton}
-                onClick={() => setConfig(true)}
-              >
-                {viewer.isManager ? 'Config' : 'Registros'}
-              </button>
-            </div>
-          </Section>
-        </div>
-      )}
-
-      <EmployeeConfigDialog
-        open={config}
-        onClose={() => setConfig(false)}
-        employee={employee}
-        entries={entries}
-        now={now}
-        isManager={viewer.isManager}
-        onUpdate={patch => updateEmployee(employeeId, patch)}
-        onEditEntry={entry => {
-          setEditing(entry);
-          setDialog('edit');
-        }}
-        onRemoveEntry={remove}
-      />
+      {canConfig ? (
+        <EmployeeConfigDialog
+          open={config}
+          onClose={() => setConfig(false)}
+          employee={employee}
+          entries={entries}
+          now={now}
+          onUpdate={patch => updateEmployee(employeeId, patch)}
+          onEditEntry={entry => {
+            setEditing(entry);
+            setDialog('edit');
+          }}
+          onRemoveEntry={remove}
+        />
+      ) : null}
       <EmployeeEntryDialog
         mode={dialog}
         entry={dialog === 'edit' ? editing : dialog === 'end' ? current : null}

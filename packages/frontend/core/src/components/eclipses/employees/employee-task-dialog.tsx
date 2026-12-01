@@ -1,10 +1,11 @@
 // EclipSes: small dialog to add or edit an agenda task (today, or repeated on
 // some weekdays).
-import { Button, Modal, Switch } from '@affine/component';
+import { Button, Input, Modal, Switch } from '@affine/component';
 import type { EmployeeAgendaTask } from '@affine/core/modules/db';
 import { useEffect, useState } from 'react';
 
 import * as styles from './employee-block.css';
+import { TimeField } from './employee-pickers';
 import { EMPTY, WeekdayChips } from './employees-shared';
 import { dayKey, DEFAULT_WORK_DAYS } from './model';
 
@@ -74,39 +75,28 @@ export const EmployeeTaskDialog = ({
       width={420}
       contentOptions={{ style: { maxWidth: 'calc(100vw - 32px)' } }}
     >
-      <form
-        className={styles.form}
-        onSubmit={e => {
-          e.preventDefault();
-          save();
-        }}
-        onKeyDown={e => {
-          if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
-            e.preventDefault();
-            save();
-          }
-        }}
-      >
+      <div className={styles.form}>
         <div className={styles.fieldRow}>
           <label className={styles.field} style={{ flex: '1 1 200px' }}>
             Tarefa
-            <input
-              className={styles.input}
+            <Input
               value={title}
               placeholder="Ex.: Responder tickets"
               autoFocus
-              onChange={e => setTitle(e.target.value)}
+              onChange={setTitle}
+              onEnter={save}
             />
           </label>
-          <label className={styles.field} style={{ flex: '0 0 116px' }}>
+          <div className={styles.field} style={{ flex: '0 0 128px' }}>
             Horário
-            <input
-              className={styles.input}
-              type="time"
+            <TimeField
               value={time}
-              onChange={e => setTime(e.target.value)}
+              onChange={setTime}
+              allowClear
+              placeholder="Sem horário"
+              label="Horário"
             />
-          </label>
+          </div>
         </div>
         {canRepeat ? (
           <div className={styles.field}>
@@ -127,7 +117,7 @@ export const EmployeeTaskDialog = ({
             {task ? 'Salvar' : 'Adicionar'}
           </Button>
         </div>
-      </form>
+      </div>
     </Modal>
   );
 };
