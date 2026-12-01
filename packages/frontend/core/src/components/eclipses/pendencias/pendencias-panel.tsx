@@ -51,7 +51,7 @@ import {
 } from 'react';
 
 import { useSidebarPlace } from '../employees/employees-panel';
-import { AiBadge } from '../employees/employees-shared';
+import { AiBadge, useWorkspaceMembers } from '../employees/employees-shared';
 import { useEmployees, useViewer } from '../employees/use-employees';
 import { PendenciaDialog } from './pendencia-dialog';
 import * as styles from './pendencias-panel.css';
@@ -73,7 +73,10 @@ type Owner =
   | { kind: 'user'; userId: string; name: string }
   | { kind: 'text'; name: string };
 
-type Target = { employee: Employee } | { me: true } | null;
+/** an owner or admin of the workspace: anyone can send them a pendência */
+type Manager = { id: string; name: string; avatar?: string | null };
+
+type Target = { employee: Employee } | { user: Manager } | { me: true } | null;
 
 const ownerName = (owner: Owner) =>
   owner.kind === 'employee' ? owner.employee.name : owner.name;
@@ -162,6 +165,25 @@ export const PendenciasPanel = ({
     [team, userId]
   );
   const myName = myEmployee?.name || account?.label || 'Eu';
+  const { members } = useWorkspaceMembers();
+  // owners and admins who are not an employee of this brand (the viewer goes
+  // through "Eu")
+  const managers = useMemo<Manager[]>(
+    () =>
+      members
+        .filter(
+          m =>
+            /^(owner|admin)$/i.test(String(m.permission ?? m.role ?? '')) &&
+            m.id !== userId &&
+            !team.some(e => e.userId === m.id)
+        )
+        .map(m => ({
+          id: m.id,
+          name: m.name || m.email || 'Gerência',
+          avatar: m.avatarUrl,
+        })),
+    [members, team, userId]
+  );
 
   const ownerOf = useCallback(
     (row: PendencyRow): Owner | null => {
@@ -200,11 +222,12 @@ export const PendenciasPanel = ({
       (board?.rows ?? []).map(row => ({
         row,
         owner: ownerOf(row),
+        sentByMe: !!userId && assignments.get(row.id)?.assignedBy === userId,
         resolved: isResolved(
           board?.statusOptions.find(o => o.id === row.statusId)
         ),
       })),
-    [board, ownerOf]
+    [assignments, board, ownerOf, userId]
   );
 
   type TabKey = string;
@@ -258,6 +281,18 @@ export const PendenciasPanel = ({
       count: 0,
       hideEmpty: true,
     });
+    // what the viewer sent to someone else (e.g. an employee to the owner)
+    const sent = rows.filter(r => r.sentByMe && r.owner && !isMine(r.owner));
+    if (sent.length) {
+      list.push({
+        key: 'sent',
+        label: 'Enviadas',
+        icon: <SendIcon className={styles.tabIcon} />,
+        items: sent,
+        count: 0,
+        showOwner: true,
+      });
+    }
     if (isManager) {
       const shown = new Set(list.flatMap(t => t.items.map(r => r.row.id)));
       const others = rows.filter(r => r.owner && !shown.has(r.row.id));
@@ -287,6 +322,20 @@ export const PendenciasPanel = ({
       if (!target) {
         if (table.get(id)) table.delete(id);
         setResponsibleText(row.id, '');
+        return;
+      }
+      if ('user' in target) {
+        const patch = {
+          docId,
+          rowId: row.id,
+          employeeId: CLEAR,
+          userId: target.user.id,
+          assignedAt: Date.now(),
+          assignedBy: userId ?? CLEAR,
+        };
+        if (table.get(id)) table.update(id, patch);
+        else table.create({ id, ...patch });
+        setResponsibleText(row.id, target.user.name);
         return;
       }
       const employee = 'employee' in target ? target.employee : myEmployee;
@@ -457,6 +506,7 @@ export const PendenciasPanel = ({
           showOwner={!!current.showOwner}
           readonly={readonly}
           team={team}
+          managers={managers}
           meOption={isManager && !myEmployee}
           isMine={isMine}
           onOpen={open}
@@ -489,7 +539,12 @@ export const PendenciasPanel = ({
   );
 };
 
-type Item = { row: PendencyRow; owner: Owner | null; resolved: boolean };
+type Item = {
+  row: PendencyRow;
+  owner: Owner | null;
+  resolved: boolean;
+  sentByMe?: boolean;
+};
 
 const BoardView = ({
   board,
@@ -498,6 +553,7 @@ const BoardView = ({
   showOwner,
   readonly,
   team,
+  managers,
   meOption,
   isMine,
   onOpen,
@@ -511,6 +567,7 @@ const BoardView = ({
   showOwner: boolean;
   readonly: boolean;
   team: Employee[];
+  managers: Manager[];
   meOption: boolean;
   isMine: (owner: Owner | null) => boolean;
   onOpen: (row: PendencyRow) => void;
@@ -594,6 +651,7 @@ const BoardView = ({
                 showOwner={showOwner}
                 readonly={readonly}
                 team={team}
+                managers={managers}
                 meOption={meOption}
                 mine={isMine(item.owner)}
                 dragging={dragging === item.row.id}
@@ -622,6 +680,7 @@ const Card = memo(function Card({
   showOwner,
   readonly,
   team,
+  managers,
   meOption,
   mine,
   dragging,
@@ -636,6 +695,7 @@ const Card = memo(function Card({
   showOwner: boolean;
   readonly: boolean;
   team: Employee[];
+  managers: Manager[];
   meOption: boolean;
   mine: boolean;
   dragging: boolean;
@@ -679,7 +739,26 @@ const Card = memo(function Card({
           ) : null}
         </MenuItem>
       ))}
-      {!meOption && !team.length ? (
+      {managers.length && (meOption || team.length) ? <MenuSeparator /> : null}
+      {managers.map(manager => (
+        <MenuItem
+          key={manager.id}
+          prefixIcon={
+            manager.avatar ? (
+              <img className={styles.avatar} src={manager.avatar} alt="" />
+            ) : (
+              <span className={styles.avatar}>
+                {manager.name.trim().charAt(0).toUpperCase()}
+              </span>
+            )
+          }
+          selected={owner?.kind === 'user' && owner.userId === manager.id}
+          onSelect={() => onAssign(row, { user: manager })}
+        >
+          {manager.name}
+        </MenuItem>
+      ))}
+      {!meOption && !team.length && !managers.length ? (
         <MenuItem disabled>Nenhum funcionário nesta marca</MenuItem>
       ) : null}
     </>

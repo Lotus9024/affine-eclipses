@@ -447,7 +447,7 @@ export function buildEclipsesPendenciasTools(
   const responsibleSchema = {
     type: 'string',
     description:
-      'Who handles it: employee name or employee ID (from the Funcionários table), or "me" (the as_profile AI employee, or the employee linked to the token user). Writes the assignment the app uses and the "Responsável" text. Empty string clears it.',
+      'Who handles it: employee name or employee ID (from the Funcionários table), the name or user ID of a workspace owner/admin (anyone can send a pendência to them), or "me" (the as_profile AI employee, or the employee linked to the token user). Writes the assignment the app uses and the "Responsável" text. Empty string clears it.',
   };
 
   /** Sets (or clears) who handles a row: pendencyAssignments + text cell. */
@@ -485,8 +485,45 @@ export function buildEclipsesPendenciasTools(
       );
     }
     if (!employee) {
+      // an owner or admin of the workspace (not an employee)
+      const members = await db.workspaceMember.findMany({
+        where: { workspaceId },
+        select: { userId: true, role: true, user: { select: { name: true } } },
+      });
+      const managers = members.filter(m =>
+        /^(owner|admin)$/i.test(String(m.role ?? ''))
+      );
+      const manager =
+        managers.find(m => m.userId === who) ??
+        managers.find(
+          m => normalizeName(m.user?.name ?? '') === normalizeName(who)
+        );
+      if (manager) {
+        await data.mutate(
+          workspaceId,
+          tableDoc(PENDENCY_TABLE),
+          userId,
+          doc =>
+            tableUpsert(doc, id, {
+              id,
+              docId,
+              rowId,
+              employeeId: null,
+              userId: manager.userId,
+              assignedAt: Date.now(),
+              assignedBy: actor?.userId ?? userId,
+            }),
+          { create: true }
+        );
+        return responsible && responsible.type === 'rich-text'
+          ? { [responsible.id]: manager.user?.name ?? '' }
+          : {};
+      }
       throw new Error(
-        `Employee "${who}" not found. Employees: ${list
+        `Employee "${who}" not found. Admins: ${managers
+          .map(m => m.user?.name)
+          .filter(Boolean)
+          .join(', ')}. Employees: ${list
           .map(e => e.name)
           .filter(Boolean)
           .join(', ')}`
