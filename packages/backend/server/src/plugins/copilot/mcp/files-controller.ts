@@ -29,14 +29,18 @@ export class EclipsesFilesController {
     const cacheKey = `${workspaceId}/${id}`;
     const cached = this.cache.get(cacheKey);
     if (cached && Date.now() - cached.at < CACHE_MS) return cached.row;
+    this.cache.delete(cacheKey);
     const doc = await this.data.load(
       workspaceId,
       this.data.tableDocId(workspaceId, MEDIA_LIBRARY_TABLE)
     );
     const row = doc ? (tableRow(doc, id) as MediaLibraryRow | null) : null;
     const valid = row && typeof row.key === 'string' ? row : null;
-    if (this.cache.size > 2000) this.cache.clear();
-    this.cache.set(cacheKey, { row: valid, at: Date.now() });
+    // only hits are cached: a file added a moment ago must not stay missing
+    if (valid) {
+      if (this.cache.size > 2000) this.cache.clear();
+      this.cache.set(cacheKey, { row: valid, at: Date.now() });
+    }
     return valid;
   }
 
@@ -47,7 +51,12 @@ export class EclipsesFilesController {
     @Param('id') id: string,
     @Res() res: Response
   ): Promise<unknown> {
-    const notFound = () => res.status(404).send('Arquivo não encontrado');
+    // never let a CDN keep a 404 (the file may exist a moment later)
+    const notFound = () =>
+      res
+        .status(404)
+        .setHeader('cache-control', 'no-store')
+        .send('Arquivo não encontrado');
     if (!ID_PATTERN.test(id) || !/^[\w-]{1,64}$/.test(workspaceId)) {
       return notFound();
     }

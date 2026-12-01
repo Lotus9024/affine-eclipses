@@ -34,6 +34,8 @@ export async function run() {
   });
 
   app.useBodyParser('raw', { limit: 100 * OneMB });
+  // EclipSes: MCP uploads send files as data URLs inside JSON
+  app.useBodyParser('json', { limit: 30 * OneMB });
 
   const logger = app.get(AFFiNELogger);
   app.useLogger(logger);
