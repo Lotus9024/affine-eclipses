@@ -82,6 +82,10 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
     cycleStartDay: f.number().optional(),
     /** hours to work in a whole cycle */
     monthlyHours: f.number().optional(),
+    /** hours per work day (when set, the goal is daily hours × work days) */
+    dailyHours: f.number().optional(),
+    /** first work day, "YYYY-MM-DD"; days before it don't count */
+    startDate: f.string().optional(),
     /** working weekdays, 0 = Sunday … 6 = Saturday */
     workDays: f.json<number[]>().optional(),
     /** usual shift, "HH:MM" */

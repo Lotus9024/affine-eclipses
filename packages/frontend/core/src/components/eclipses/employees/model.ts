@@ -102,13 +102,28 @@ export function cycleSummary(
     (sum, e) => sum + entryMinutes(e, now.getTime()),
     0
   );
-  const targetMinutes = Math.max(0, (employee.monthlyHours ?? 0) * 60);
-  const workDaysTotal = countWorkDays(start, end, workDays);
+  // the goal only counts from the employee's first work day
+  const first =
+    employee.startDate && /^\d{4}-\d{2}-\d{2}$/.test(employee.startDate)
+      ? parseDayKey(employee.startDate)
+      : null;
+  const from = first && first > start ? first : start;
+  const workDaysTotal = from < end ? countWorkDays(from, end, workDays) : 0;
   const tomorrow = new Date(startOfDay(now).getTime() + DAY);
-  const workDaysElapsed = countWorkDays(start, tomorrow, workDays);
-  const expectedMinutes = workDaysTotal
-    ? (targetMinutes * workDaysElapsed) / workDaysTotal
-    : 0;
+  const until = tomorrow < end ? tomorrow : end;
+  const workDaysElapsed =
+    from < until ? countWorkDays(from, until, workDays) : 0;
+  const daily = employee.dailyHours ?? 0;
+  const targetMinutes =
+    daily > 0
+      ? daily * 60 * workDaysTotal
+      : Math.max(0, (employee.monthlyHours ?? 0) * 60);
+  const expectedMinutes =
+    daily > 0
+      ? daily * 60 * workDaysElapsed
+      : workDaysTotal
+        ? (targetMinutes * workDaysElapsed) / workDaysTotal
+        : 0;
   const daysWorked = new Set(inCycle.map(e => dayKey(new Date(e.start)))).size;
   return {
     start,

@@ -22,7 +22,7 @@ import {
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import * as styles from './employee-block.css';
-import { TimeField } from './employee-pickers';
+import { DateField, TimeField } from './employee-pickers';
 import {
   EMPTY,
   MemberLine,
@@ -293,6 +293,8 @@ const Records = ({
 type Draft = {
   cycle: string;
   hours: string;
+  daily: string;
+  startDate: string;
   workDays: number[];
   dayStart: string;
   dayEnd: string;
@@ -302,6 +304,8 @@ type Draft = {
 const draftOf = (employee: Employee): Draft => ({
   cycle: String(employee.cycleStartDay ?? DEFAULT_CYCLE_START),
   hours: employee.monthlyHours == null ? '' : String(employee.monthlyHours),
+  daily: employee.dailyHours == null ? '' : String(employee.dailyHours),
+  startDate: employee.startDate ?? '',
   workDays: [...workDaysOf(employee)],
   dayStart: employee.dayStart ?? '',
   dayEnd: employee.dayEnd ?? '',
@@ -337,16 +341,19 @@ export const EmployeeConfigDialog = ({
 
   const cycle = readNumber(draft.cycle, 1, 28);
   const hours = readNumber(draft.hours, 0, 744);
+  const daily = readNumber(draft.daily, 0, 24);
   const problem =
     cycle == null
       ? 'Informe o dia de início do ciclo (1 a 28).'
       : hours === undefined
         ? 'Horas do mês inválidas.'
-        : !draft.workDays.length
-          ? 'Escolha ao menos um dia de expediente.'
-          : !!draft.dayStart !== !!draft.dayEnd
-            ? 'Informe o início e o fim do horário (ou nenhum).'
-            : null;
+        : daily === undefined
+          ? 'Horas por dia inválidas (0 a 24).'
+          : !draft.workDays.length
+            ? 'Escolha ao menos um dia de expediente.'
+            : !!draft.dayStart !== !!draft.dayEnd
+              ? 'Informe o início e o fim do horário (ou nenhum).'
+              : null;
 
   const save = () => {
     if (problem || cycle == null) return;
@@ -358,6 +365,13 @@ export const EmployeeConfigDialog = ({
     const monthly = hours ?? undefined;
     if (monthly !== (employee.monthlyHours ?? undefined)) {
       patch.monthlyHours = monthly ?? EMPTY;
+    }
+    const perDay = daily ?? undefined;
+    if (perDay !== (employee.dailyHours ?? undefined)) {
+      patch.dailyHours = perDay ?? EMPTY;
+    }
+    if (draft.startDate !== (employee.startDate ?? '')) {
+      patch.startDate = draft.startDate || EMPTY;
     }
     if (draft.workDays.join() !== workDaysOf(employee).join()) {
       patch.workDays = draft.workDays;
@@ -410,8 +424,23 @@ export const EmployeeConfigDialog = ({
               />
             </label>
             <label className={styles.field}>
-              Horas do mês
+              Horas por dia
               <Input
+                value={draft.daily}
+                inputMode="decimal"
+                placeholder="—"
+                onChange={v => set({ daily: v.replace(/[^\d.,]/g, '') })}
+                endFix={
+                  <span className={styles.inputSuffix}>
+                    h por dia de expediente
+                  </span>
+                }
+              />
+            </label>
+            <label className={styles.field}>
+              Horas do mês {draft.daily ? '(usa as horas por dia)' : ''}
+              <Input
+                disabled={!!draft.daily}
                 value={draft.hours}
                 inputMode="decimal"
                 placeholder="Sem meta"
@@ -419,6 +448,17 @@ export const EmployeeConfigDialog = ({
                 endFix={<span className={styles.inputSuffix}>h por ciclo</span>}
               />
             </label>
+          </div>
+        </ConfigSection>
+
+        <ConfigSection title="Início">
+          <div className={styles.field}>
+            Primeiro dia de expediente (a meta conta a partir dele)
+            <DateField
+              value={draft.startDate}
+              onChange={startDate => set({ startDate })}
+              placeholder="Desde o início do ciclo"
+            />
           </div>
         </ConfigSection>
 

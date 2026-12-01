@@ -11,6 +11,8 @@ export type EmployeeRow = {
   userId?: string;
   cycleStartDay?: number;
   monthlyHours?: number;
+  dailyHours?: number;
+  startDate?: string;
   workDays?: number[];
   archived?: boolean;
 };
@@ -71,8 +73,14 @@ export function employeeReport(
   const minutes = (e: TimeEntryRow) =>
     Math.max(0, ((e.end ?? now) - e.start) / 60000 - (e.pauseMinutes ?? 0));
   const worked = mine.reduce((sum, e) => sum + minutes(e), 0);
-  const target = Math.max(0, (employee.monthlyHours ?? 0) * 60);
-  const total = countWorkDays(start, end, workDays);
+  const firstDay = /^\d{4}-\d{2}-\d{2}$/.test(employee.startDate ?? '')
+    ? (() => {
+        const [y, m, d] = (employee.startDate as string).split('-').map(Number);
+        return fromLocal(y, m - 1, d);
+      })()
+    : 0;
+  const from = Math.max(start, firstDay);
+  const total = from < end ? countWorkDays(from, end, workDays) : 0;
   const today = local(now);
   const tomorrow = Math.min(
     end,
@@ -82,8 +90,14 @@ export function employeeReport(
       today.getUTCDate() + 1
     )
   );
-  const elapsed = countWorkDays(start, tomorrow, workDays);
-  const expected = total ? (target * elapsed) / total : 0;
+  const elapsed = from < tomorrow ? countWorkDays(from, tomorrow, workDays) : 0;
+  const daily = employee.dailyHours ?? 0;
+  const target =
+    daily > 0
+      ? daily * 60 * total
+      : Math.max(0, (employee.monthlyHours ?? 0) * 60);
+  const expected =
+    daily > 0 ? daily * 60 * elapsed : total ? (target * elapsed) / total : 0;
   const hours = (m: number) => Math.round((m / 60) * 100) / 100;
   return {
     employee_id: employee.id,
