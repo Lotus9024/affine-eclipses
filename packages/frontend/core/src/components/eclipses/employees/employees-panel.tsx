@@ -1,6 +1,12 @@
-// EclipSes: panel of the brand's "Funcionários" page — register employees,
-// list them as cards and configure each one (agenda, shift, account).
-import { Button, IconType, notify, useConfirmModal } from '@affine/component';
+// EclipSes: panel of the brand's "Funcionários" page — register employees and
+// show one block per employee (clock, hours, agenda, shift).
+import {
+  IconType,
+  MenuItem,
+  MenuSeparator,
+  notify,
+  useConfirmModal,
+} from '@affine/component';
 import type { Employee } from '@affine/core/modules/db';
 import { WorkspaceDBService } from '@affine/core/modules/db';
 import { DocsService } from '@affine/core/modules/doc';
@@ -19,15 +25,14 @@ import {
 import { useCallback, useMemo, useState } from 'react';
 
 import { useMediaLibrary } from '../use-media-library';
-import { EmployeesAgenda } from './employees-agenda';
-import * as styles from './employees-panel.css';
+import { EmployeeBlock } from './employee-block';
+import * as styles from './employee-block.css';
 import {
   type EmployeeForm,
   EmployeesRegisterModal,
 } from './employees-register-modal';
-import { EmployeesSchedule } from './employees-schedule';
-import { EmployeePhoto, EMPTY } from './employees-shared';
-import { DEFAULT_CYCLE_START, DEFAULT_WORK_DAYS, WEEKDAY_SHORT } from './model';
+import { EMPTY } from './employees-shared';
+import { DEFAULT_CYCLE_START, DEFAULT_WORK_DAYS } from './model';
 import { useEmployees, useSetPageKind, useViewer } from './use-employees';
 
 /** Sidebar placement of a page: its link node and the brand (top folder) */
@@ -51,93 +56,6 @@ const useSidebarPlace = () => {
   );
 };
 
-const workDaysText = (days: number[]) => {
-  const sorted = [...days].sort((a, b) => a - b);
-  if (sorted.join() === DEFAULT_WORK_DAYS.join()) return 'Seg a Sáb';
-  if (sorted.join() === '1,2,3,4,5') return 'Seg a Sex';
-  return sorted.map(d => WEEKDAY_SHORT[d]).join(', ');
-};
-
-const EmployeeCard = ({
-  employee,
-  open,
-  onToggle,
-  isManager,
-  onUpdate,
-  onEdit,
-  onRemove,
-  onOpenPage,
-}: {
-  employee: Employee;
-  open: boolean;
-  onToggle: () => void;
-  isManager: boolean;
-  onUpdate: (patch: Partial<Employee>) => void;
-  onEdit: () => void;
-  onRemove: () => void;
-  onOpenPage: () => void;
-}) => {
-  const days = Array.isArray(employee.workDays) ? employee.workDays : [];
-  const shift =
-    employee.dayStart && employee.dayEnd
-      ? `${employee.dayStart}–${employee.dayEnd}`
-      : null;
-  return (
-    <div className={styles.card} data-open={open}>
-      <button
-        type="button"
-        className={styles.cardHead}
-        onClick={onToggle}
-        aria-expanded={open}
-      >
-        <EmployeePhoto photo={employee.photo} name={employee.name} />
-        <div className={styles.headText}>
-          <span className={styles.name}>{employee.name}</span>
-          <span className={styles.subtitle}>
-            {[days.length ? workDaysText(days) : null, shift]
-              .filter(Boolean)
-              .join(' · ') || ' '}
-          </span>
-        </div>
-      </button>
-      {open ? (
-        <div className={styles.body}>
-          <div className={styles.actions}>
-            <Button
-              variant="primary"
-              prefix={<OpenInNewIcon />}
-              disabled={!employee.pageId}
-              onClick={onOpenPage}
-            >
-              Abrir página
-            </Button>
-            {isManager ? (
-              <>
-                <Button prefix={<EditIcon />} onClick={onEdit}>
-                  Editar foto e nome
-                </Button>
-                <Button
-                  variant="error"
-                  prefix={<DeleteIcon />}
-                  onClick={onRemove}
-                >
-                  Remover funcionário
-                </Button>
-              </>
-            ) : null}
-          </div>
-          {isManager ? (
-            <>
-              <EmployeesAgenda employeeId={employee.id} />
-              <EmployeesSchedule employee={employee} onUpdate={onUpdate} />
-            </>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-};
-
 export const EmployeesPanel = ({ docId }: { docId: string }) => {
   const { employees, create, update } = useEmployees();
   const { isManager } = useViewer();
@@ -150,7 +68,6 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
   const library = useMediaLibrary();
   const { openConfirmModal } = useConfirmModal();
 
-  const [openId, setOpenId] = useState<string | null>(null);
   const [registering, setRegistering] = useState(false);
   const [editing, setEditing] = useState<Employee | null>(null);
 
@@ -219,7 +136,6 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
           index: generateFractionalIndexingKeyBetween(link.index, next),
         });
       }
-      setOpenId(employee.id);
       notify.success({ title: `${form.name} cadastrado(a)` });
     },
     [
@@ -263,7 +179,6 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
         confirmButtonOptions: { variant: 'error' },
         onConfirm: () => {
           update(employee.id, { archived: true });
-          setOpenId(null);
         },
       });
     },
@@ -281,48 +196,61 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
   return (
     <div className={styles.container}>
       <div className={styles.root} data-eclipses-employees-panel>
-        <div className={styles.header}>
-          <div className={styles.heading}>
-            Funcionários
-            {list.length ? (
-              <span className={styles.count}>{list.length}</span>
-            ) : null}
-          </div>
-          {isManager ? (
-            <Button
-              variant="primary"
-              prefix={<PlusIcon />}
+        {isManager ? (
+          <div className={styles.toolbar}>
+            <button
+              type="button"
+              className={styles.quietButton}
               onClick={() => setRegistering(true)}
             >
+              <PlusIcon />
               Cadastrar funcionário
-            </Button>
-          ) : null}
-        </div>
+            </button>
+          </div>
+        ) : null}
 
         {list.length ? (
-          <div className={styles.grid}>
-            {list.map(employee => (
-              <EmployeeCard
-                key={employee.id}
-                employee={employee}
-                open={openId === employee.id}
-                onToggle={() =>
-                  setOpenId(id => (id === employee.id ? null : employee.id))
-                }
-                isManager={isManager}
-                onUpdate={patch => update(employee.id, patch)}
-                onEdit={() => setEditing(employee)}
-                onRemove={() => remove(employee)}
-                onOpenPage={() =>
-                  employee.pageId && workbench.openDoc(employee.pageId)
-                }
-              />
-            ))}
-          </div>
+          list.map((employee, index) => (
+            <EmployeeBlock
+              key={employee.id}
+              employee={employee}
+              variant="list"
+              defaultCollapsed={list.length > 2 && index > 0}
+              menu={
+                isManager ? (
+                  <>
+                    <MenuItem
+                      prefixIcon={<OpenInNewIcon />}
+                      disabled={!employee.pageId}
+                      onSelect={() =>
+                        employee.pageId && workbench.openDoc(employee.pageId)
+                      }
+                    >
+                      Abrir página
+                    </MenuItem>
+                    <MenuItem
+                      prefixIcon={<EditIcon />}
+                      onSelect={() => setEditing(employee)}
+                    >
+                      Editar foto e nome
+                    </MenuItem>
+                    <MenuSeparator />
+                    <MenuItem
+                      type="danger"
+                      prefixIcon={<DeleteIcon />}
+                      onSelect={() => remove(employee)}
+                    >
+                      Remover
+                    </MenuItem>
+                  </>
+                ) : null
+              }
+            />
+          ))
         ) : (
           <div className={styles.empty}>
             {isManager
-              ? 'Nenhum funcionário ainda. Use "Cadastrar funcionário" para começar.'
+              ? 'Nenhum funcionário ainda.'
               : 'Nenhum funcionário cadastrado.'}
           </div>
         )}

@@ -4,7 +4,7 @@ import { Button, Modal } from '@affine/component';
 import type { EmployeeTimeEntry } from '@affine/core/modules/db';
 import { useEffect, useMemo, useState } from 'react';
 
-import * as styles from './employee-panel.css';
+import * as styles from './employee-block.css';
 import { dayKey, formatMinutes, parseDayKey, timeOnDay } from './model';
 
 export type EntryDialogMode = 'start' | 'end' | 'edit';
@@ -110,8 +110,8 @@ export const EmployeeEntryDialog = ({
       width={420}
       description={
         mode === 'edit'
-          ? 'Deixe a saída vazia para manter o expediente em aberto.'
-          : 'Já vem com o horário de agora. Ajuste se esqueceu de bater na hora.'
+          ? 'Saída vazia mantém o expediente em aberto.'
+          : undefined
       }
     >
       <div
