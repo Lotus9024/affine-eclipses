@@ -109,6 +109,7 @@ export const EmployeeEntryDialog = ({
       onOpenChange={(open: boolean) => !open && onClose()}
       title={mode ? TITLES[mode] : ''}
       width={420}
+      contentOptions={{ style: { maxWidth: 'calc(100vw - 32px)' } }}
       description={
         mode === 'edit'
           ? 'Saída vazia mantém o expediente em aberto.'

@@ -115,6 +115,9 @@ export const board = style({
   gap: 10,
   minWidth: 0,
   overflowX: 'auto',
+  // narrow screens (split screen, folded phone): columns snap while swiping
+  scrollSnapType: 'x proximity',
+  overscrollBehaviorX: 'contain',
   paddingBottom: 6,
   alignItems: 'flex-start',
   animation: `${appear} .18s ease-out`,
@@ -130,6 +133,7 @@ export const group = style({
   padding: 6,
   borderRadius: 10,
   background: soft,
+  scrollSnapAlign: 'start',
   transition: 'box-shadow .12s',
   boxSizing: 'border-box',
   selectors: {
@@ -137,7 +141,12 @@ export const group = style({
       boxShadow: `inset 0 0 0 2px ${cssVarV2('button/primary')}`,
     },
   },
-  '@media': { [mobile]: { flexBasis: 250, minWidth: 250 } },
+  '@media': {
+    [mobile]: {
+      flexBasis: 'min(280px, calc(100vw - 72px))',
+      minWidth: 'min(280px, calc(100vw - 72px))',
+    },
+  },
 });
 
 export const groupHead = style({

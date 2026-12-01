@@ -1,29 +1,78 @@
 // EclipSes: phones get the mobile app, but a wide touch screen (a foldable
-// opened, a tablet) gets the desktop layout with the sidebar beside the page,
-// like Notion. The server picks the app from the user agent and the
-// `eclipses_layout` cookie; this keeps the cookie in line with the screen width
-// and reloads when the device crosses the breakpoint (folding / unfolding).
+// opened, a tablet, a phone in a wide split screen) gets the desktop layout
+// with the sidebar beside the page, like Notion. The server picks the app from
+// the user agent and the `eclipses_layout` cookie (the cookie only counts for
+// phones and tablets; computers always get the desktop app). This keeps the
+// cookie in line with the screen width and reloads when the device crosses the
+// breakpoint (folding / unfolding, entering / leaving split screen).
 
 const COOKIE = 'eclipses_layout';
-const DESKTOP_MIN_WIDTH = 768;
+const COOKIE_RE = /(?:^|;\s*)eclipses_layout=(desktop|mobile)(?:;|$)/;
+// Hysteresis: between the two widths the current app stays, so a resize that
+// lands in the middle never bounces between apps.
+const DESKTOP_MIN_WIDTH = 700;
+const MOBILE_MAX_WIDTH = 600;
 const MOBILE_UA = /Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|BlackBerry/i;
+// Reload-loop guard: at most this many layout reloads per window of time.
+const GUARD_KEY = 'eclipses_layout_reloads';
+const GUARD_MAX = 3;
+const GUARD_WINDOW_MS = 60_000;
 
 type Layout = 'mobile' | 'desktop';
 
-function wantedLayout(): Layout {
-  return window.innerWidth >= DESKTOP_MIN_WIDTH ? 'desktop' : 'mobile';
+function wantedLayout(current: Layout): Layout {
+  const width = window.innerWidth;
+  if (width >= DESKTOP_MIN_WIDTH) return 'desktop';
+  if (width < MOBILE_MAX_WIDTH) return 'mobile';
+  return current;
 }
 
-function writeCookie(layout: Layout) {
-  document.cookie = `${COOKIE}=${layout}; path=/; max-age=31536000; samesite=lax`;
+function readCookie(): string | undefined {
+  try {
+    return COOKIE_RE.exec(document.cookie)?.[1];
+  } catch {
+    return undefined;
+  }
 }
 
-function isTouchDevice() {
-  return (
-    MOBILE_UA.test(navigator.userAgent) ||
-    // iPadOS reports itself as a Mac
-    (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent))
-  );
+/** Returns true when the cookie really holds the value (cookies may be off). */
+function writeCookie(layout: Layout): boolean {
+  try {
+    document.cookie = `${COOKIE}=${layout}; path=/; max-age=31536000; samesite=lax`;
+  } catch {
+    return false;
+  }
+  return readCookie() === layout;
+}
+
+/** Only the server's notion of a phone/tablet honours the cookie. */
+function isPhoneDevice() {
+  const uaData = (navigator as { userAgentData?: { mobile?: boolean } })
+    .userAgentData;
+  return uaData?.mobile === true || MOBILE_UA.test(navigator.userAgent);
+}
+
+function reloadAllowed(): boolean {
+  try {
+    const now = Date.now();
+    const recent = (
+      JSON.parse(sessionStorage.getItem(GUARD_KEY) ?? '[]') as number[]
+    ).filter(t => now - t < GUARD_WINDOW_MS);
+    if (recent.length >= GUARD_MAX) return false;
+    recent.push(now);
+    sessionStorage.setItem(GUARD_KEY, JSON.stringify(recent));
+    return true;
+  } catch {
+    // no sessionStorage: allow, the cookie check already stops most loops
+    return true;
+  }
+}
+
+/** Switches to the other app; false when it is not safe to reload. */
+function switchTo(layout: Layout): boolean {
+  if (!writeCookie(layout) || !reloadAllowed()) return false;
+  window.location.reload();
+  return true;
 }
 
 /**
@@ -31,25 +80,26 @@ function isTouchDevice() {
  * into the other app, in which case the app should not be mounted.
  */
 export function syncEclipsesLayout(current: Layout): boolean {
-  if (typeof window === 'undefined' || !isTouchDevice()) return true;
+  try {
+    if (typeof window === 'undefined' || !isPhoneDevice()) return true;
 
-  const wanted = wantedLayout();
-  writeCookie(wanted);
-  if (wanted !== current) {
-    window.location.reload();
-    return false;
+    const wanted = wantedLayout(current);
+    if (wanted !== current) {
+      if (switchTo(wanted)) return false;
+    } else if (readCookie() !== current) {
+      writeCookie(current);
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    window.addEventListener('resize', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const next = wantedLayout(current);
+        if (next !== current) switchTo(next);
+      }, 500);
+    });
+  } catch (err) {
+    console.error('Failed to sync layout', err);
   }
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  window.addEventListener('resize', () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      const next = wantedLayout();
-      if (next !== current) {
-        writeCookie(next);
-        window.location.reload();
-      }
-    }, 400);
-  });
   return true;
 }

@@ -58,8 +58,16 @@ export class AffineKeyboardToolbarWidget extends WidgetComponent<RootBlockModel>
     };
   }
 
+  // EclipSes: a phone or foldable can run the desktop app (wide screen), which
+  // has no virtual keyboard provider; the toolbar then stays off instead of
+  // crashing the editor.
+  private get _hasKeyboard() {
+    return !!this.std.getOptional(VirtualKeyboardProvider);
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
+    if (!this._hasKeyboard) return;
 
     this.disposables.add(
       effect(() => {
@@ -98,6 +106,7 @@ export class AffineKeyboardToolbarWidget extends WidgetComponent<RootBlockModel>
     if (
       this.store.readonly ||
       !IS_MOBILE ||
+      !this._hasKeyboard ||
       !this.store
         .get(FeatureFlagService)
         .getFlag('enable_mobile_keyboard_toolbar')
