@@ -269,29 +269,6 @@ export const menuPerson = style({
   gap: 8,
 });
 
-// ---- "Tabela completa"
-export const tableToggle = style({
-  display: 'flex',
-  alignItems: 'center',
-  gap: 4,
-  alignSelf: 'flex-start',
-  padding: '4px 6px 4px 2px',
-  border: 'none',
-  borderRadius: 6,
-  background: 'transparent',
-  color: secondary,
-  fontSize: 14,
-  fontWeight: 600,
-  cursor: 'pointer',
-  selectors: { '&:hover': { background: soft } },
-});
-
-export const toggleIcon = style({
-  fontSize: 20,
-  transition: 'transform .15s',
-  selectors: { '&[data-open="true"]': { transform: 'rotate(90deg)' } },
-});
-
 export const tabIcon = style({ fontSize: 18, flexShrink: 0 });
 
 export const tagIcon = style({
@@ -299,4 +276,43 @@ export const tagIcon = style({
   marginRight: 3,
   fontSize: 12,
   opacity: 0.75,
+});
+
+// ---- header (tabs + "Nova pendência")
+export const header = style({
+  display: 'flex',
+  alignItems: 'flex-end',
+  gap: 8,
+  minWidth: 0,
+  borderBottom: `1px solid ${line}`,
+});
+
+export const headerTabs = style({
+  flex: 1,
+  minWidth: 0,
+  borderBottom: 'none',
+});
+
+export const newButton = style({ flexShrink: 0, marginBottom: 5 });
+
+// ---- select chips of the "Nova pendência" dialog
+export const chips = style({ display: 'flex', flexWrap: 'wrap', gap: 6 });
+
+export const chip = style({
+  height: 24,
+  padding: '0 8px',
+  border: '1px solid transparent',
+  borderRadius: 4,
+  color: cssVarV2('text/primary'),
+  fontSize: 13,
+  cursor: 'pointer',
+  opacity: 0.55,
+  transition: 'opacity .15s, border-color .15s',
+  selectors: {
+    '&:hover': { opacity: 0.85 },
+    '&[data-selected="true"]': {
+      opacity: 1,
+      borderColor: cssVarV2('button/primary'),
+    },
+  },
 });

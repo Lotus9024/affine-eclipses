@@ -1,6 +1,6 @@
 // EclipSes: "Pendências" pages — read and write the page's own database block
 // (the first `affine:database` with a "Status" select) through blocksuite.
-import { updateCell } from '@blocksuite/affine/blocks/database';
+import { deleteRows, updateCell } from '@blocksuite/affine/blocks/database';
 import type { DatabaseBlockModel } from '@blocksuite/affine/model';
 import { type Store, Text } from '@blocksuite/affine/store';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -188,8 +188,68 @@ export function usePendencyBoard(doc: Store | undefined | null) {
     [board, doc]
   );
 
-  return { board, setStatus, setResponsibleText };
+  /** adds a row at the top of the database; returns its id */
+  const createRow = useCallback(
+    (draft: PendencyDraft) => {
+      if (!board || !doc || doc.readonly) return null;
+      const columns = board.model.props.columns as Column[];
+      const status = columns.find(isStatusColumn);
+      const urgency = findColumn(columns, ['urgencia', 'prioridade'], 'select');
+      const type = findColumn(columns, ['tipo'], 'select');
+      const client = findColumn(columns, ['usuario', 'cliente']);
+      const created: string[] = [];
+      doc.transact(() => {
+        const rowId = doc.addBlock(
+          'affine:paragraph',
+          { text: new Text(draft.title) },
+          board.model,
+          0
+        );
+        const set = (column: Column | undefined, value: unknown) => {
+          if (!column || value === undefined || value === '') return;
+          updateCell(board.model, rowId, {
+            columnId: column.id,
+            value,
+          });
+        };
+        set(status, draft.statusId ?? board.statusOptions[0]?.id);
+        set(urgency, draft.urgencyId);
+        set(type, draft.typeId);
+        if (client && draft.client) {
+          set(
+            client,
+            client.type === 'rich-text' ? new Text(draft.client) : draft.client
+          );
+        }
+      });
+      return created[0] ?? null;
+    },
+    [board, doc]
+  );
+
+  const deleteRow = useCallback(
+    (rowId: string) => {
+      if (!board || !doc || doc.readonly) return;
+      const block = doc.getBlock(rowId)?.model;
+      if (!block) return;
+      doc.transact(() => {
+        deleteRows(board.model, [rowId]);
+        doc.deleteBlock(block);
+      });
+    },
+    [board, doc]
+  );
+
+  return { board, setStatus, setResponsibleText, createRow, deleteRow };
 }
+
+export type PendencyDraft = {
+  title: string;
+  client?: string;
+  statusId?: string;
+  urgencyId?: string;
+  typeId?: string;
+};
 
 export const isResolved = (option?: SelectOption) =>
   !!option && normalizeName(option.value) === 'resolvida';

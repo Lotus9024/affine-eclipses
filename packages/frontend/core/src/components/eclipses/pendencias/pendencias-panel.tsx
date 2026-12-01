@@ -1,4 +1,3 @@
-import { DocsService } from '@affine/core/modules/doc';
 // EclipSes: panel of a "Pendências" page — tabs (mine, each employee of the
 // brand, unclaimed) with a board grouped by Status, built from the page's own
 // database. Who handles each row lives in `pendencyAssignments`; the name is
@@ -10,8 +9,10 @@ import {
   MenuItem,
   MenuSeparator,
   MenuSub,
+  useConfirmModal,
 } from '@affine/component';
 import { AuthService } from '@affine/core/modules/cloud';
+import { DocsService } from '@affine/core/modules/doc';
 import {
   type Employee,
   type PendencyAssignment,
@@ -21,20 +22,22 @@ import { PeekViewService } from '@affine/core/modules/peek-view';
 import type { Store } from '@blocksuite/affine/store';
 import {
   AccountIcon,
-  ArrowRightSmallIcon,
   CenterPeekIcon,
   CloseIcon,
+  DeleteIcon,
   FlashPanelIcon,
   HandIcon,
   InboxIcon,
   MemberIcon,
   MoreHorizontalIcon,
+  PlusIcon,
   ProgressIcon,
   SendIcon,
   TagIcon,
   UserIcon,
 } from '@blocksuite/icons/rc';
 import { LiveData, useLiveData, useService } from '@toeverything/infra';
+import clsx from 'clsx';
 import {
   type DragEvent,
   type MouseEvent,
@@ -46,9 +49,9 @@ import {
 
 import { useSidebarPlace } from '../employees/employees-panel';
 import { useEmployees, useViewer } from '../employees/use-employees';
+import { PendenciaDialog } from './pendencia-dialog';
 import * as styles from './pendencias-panel.css';
 import {
-  databaseElement,
   isResolved,
   openRowDetail,
   type PendencyBoard,
@@ -127,7 +130,11 @@ export const PendenciasPanel = ({
   docId: string;
   doc?: Store | null;
 }) => {
-  const { board, setStatus, setResponsibleText } = usePendencyBoard(doc);
+  const { board, setStatus, setResponsibleText, createRow, deleteRow } =
+    usePendencyBoard(doc);
+  const docsService = useService(DocsService);
+  const { openConfirmModal } = useConfirmModal();
+  const [creating, setCreating] = useState(false);
   const { employees } = useEmployees();
   const { userId, isManager } = useViewer();
   const account = useLiveData(useService(AuthService).session.account$);
@@ -316,7 +323,50 @@ export const PendenciasPanel = ({
     [board, docId, peekView]
   );
 
-  const [tableOpen, setTableOpen] = useState(false);
+  const remove = useCallback(
+    (row: PendencyRow) => {
+      if (readonly) return;
+      const name =
+        (row.docRefId
+          ? docsService.list.doc$(row.docRefId).value?.title$.value
+          : '') ||
+        row.title ||
+        'Sem título';
+      openConfirmModal({
+        title: 'Excluir pendência?',
+        description: row.docRefId
+          ? `"${name}" sai da lista e a página dela vai para a lixeira.`
+          : `"${name}" sai da lista.`,
+        confirmText: 'Excluir',
+        cancelText: 'Cancelar',
+        confirmButtonOptions: { variant: 'error' },
+        onConfirm: () => {
+          const table = dbService.db.pendencyAssignments;
+          const id = `${docId}:${row.id}`;
+          if (table.get(id)) table.delete(id);
+          deleteRow(row.id);
+          if (row.docRefId) {
+            docsService.list.doc$(row.docRefId).value?.moveToTrash();
+          }
+        },
+      });
+    },
+    [dbService, deleteRow, docId, docsService, openConfirmModal, readonly]
+  );
+
+  const newAssignee = useMemo((): {
+    name: string;
+    target: Target;
+  } | null => {
+    if (current.key === 'mine') return { name: 'você', target: { me: true } };
+    if (current.employee) {
+      return {
+        name: current.employee.name,
+        target: { employee: current.employee },
+      };
+    }
+    return null;
+  }, [current]);
 
   if (!board) {
     return (
@@ -332,29 +382,39 @@ export const PendenciasPanel = ({
 
   return (
     <div className={styles.container}>
-      {tableOpen ? null : (
-        <style>{`affine-database[data-block-id="${CSS.escape(
-          board.databaseId
-        )}"]{display:none !important}`}</style>
-      )}
+      <style>{`affine-database[data-block-id="${CSS.escape(
+        board.databaseId
+      )}"]{display:none !important}`}</style>
       <div className={styles.root} data-eclipses-pendencias-panel>
-        <div className={styles.tabs} role="tablist">
-          {tabs.map(t => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              className={styles.tab}
-              data-active={t.key === current.key}
-              onClick={() => setTabKey(t.key)}
+        <div className={styles.header}>
+          <div className={clsx(styles.tabs, styles.headerTabs)} role="tablist">
+            {tabs.map(t => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                className={styles.tab}
+                data-active={t.key === current.key}
+                onClick={() => setTabKey(t.key)}
+              >
+                {t.employee ? <Avatar employee={t.employee} /> : t.icon}
+                {t.label}
+                {t.count ? (
+                  <span className={styles.tabCount}>{t.count}</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+          {readonly ? null : (
+            <Button
+              variant="primary"
+              className={styles.newButton}
+              prefix={<PlusIcon />}
+              onClick={() => setCreating(true)}
             >
-              {t.employee ? <Avatar employee={t.employee} /> : t.icon}
-              {t.label}
-              {t.count ? (
-                <span className={styles.tabCount}>{t.count}</span>
-              ) : null}
-            </button>
-          ))}
+              Nova pendência
+            </Button>
+          )}
         </div>
 
         <BoardView
@@ -370,29 +430,22 @@ export const PendenciasPanel = ({
           onOpen={open}
           onAssign={assign}
           onStatus={setStatus}
+          onDelete={remove}
         />
 
-        <button
-          type="button"
-          className={styles.tableToggle}
-          onClick={() => {
-            setTableOpen(v => !v);
-            if (!tableOpen) {
-              requestAnimationFrame(() =>
-                databaseElement(board.databaseId)?.scrollIntoView({
-                  behavior: 'smooth',
-                  block: 'start',
-                })
-              );
-            }
+        <PendenciaDialog
+          open={creating}
+          board={board}
+          assignee={newAssignee?.name}
+          onClose={() => setCreating(false)}
+          onCreate={draft => {
+            setCreating(false);
+            const rowId = createRow(draft);
+            if (!rowId || !newAssignee) return;
+            const row = { id: rowId } as PendencyRow;
+            assign(row, newAssignee.target);
           }}
-        >
-          <ArrowRightSmallIcon
-            className={styles.toggleIcon}
-            data-open={tableOpen}
-          />
-          Tabela completa
-        </button>
+        />
       </div>
     </div>
   );
@@ -412,6 +465,7 @@ const BoardView = ({
   onOpen,
   onAssign,
   onStatus,
+  onDelete,
 }: {
   board: PendencyBoard;
   items: Item[];
@@ -424,6 +478,7 @@ const BoardView = ({
   onOpen: (row: PendencyRow) => void;
   onAssign: (row: PendencyRow, target: Target) => void;
   onStatus: (rowId: string, optionId: string) => void;
+  onDelete: (row: PendencyRow) => void;
 }) => {
   const [over, setOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -508,6 +563,7 @@ const BoardView = ({
                 onOpen={onOpen}
                 onAssign={onAssign}
                 onStatus={onStatus}
+                onDelete={onDelete}
               />
             ))
           ) : (
@@ -534,6 +590,7 @@ const Card = ({
   onOpen,
   onAssign,
   onStatus,
+  onDelete,
 }: {
   item: Item;
   board: PendencyBoard;
@@ -547,6 +604,7 @@ const Card = ({
   onOpen: (row: PendencyRow) => void;
   onAssign: (row: PendencyRow, target: Target) => void;
   onStatus: (rowId: string, optionId: string) => void;
+  onDelete: (row: PendencyRow) => void;
 }) => {
   const { row, owner } = item;
   const urgency = board.urgencyOptions.find(o => o.id === row.urgencyId);
@@ -698,6 +756,14 @@ const Card = ({
                     </MenuItem>
                   </>
                 ) : null}
+                <MenuSeparator />
+                <MenuItem
+                  type="danger"
+                  prefixIcon={<DeleteIcon />}
+                  onSelect={() => onDelete(row)}
+                >
+                  Excluir
+                </MenuItem>
               </>
             }
           >
