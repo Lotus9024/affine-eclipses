@@ -28,7 +28,7 @@ import { imagePropertyModelConfig } from './define.js';
 // EclipSes: the column takes any file (images, videos, PDFs, zips...), like
 // Notion's "Files & media". Images show a thumbnail, videos a preview frame,
 // anything else a chip with the file name.
-const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg|avif|bmp)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
 const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv)$/i;
 
 const urlPath = (url: string) => {

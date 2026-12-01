@@ -25,17 +25,63 @@ export class EclipsesFilesController {
     private readonly blobs: WorkspaceBlobStorage
   ) {}
 
+  // One shared load of the library doc: a page with many images asks for
+  // dozens of files at once, and parallel loads of the same doc fail in Postgres
+  // ("Too many concurrent writings"), which turned into random 404s.
+  private library?: {
+    workspaceId: string;
+    doc: Awaited<ReturnType<WorkspaceMcpData['load']>>;
+    at: number;
+  };
+  private readonly loading = new Map<
+    string,
+    Promise<Awaited<ReturnType<WorkspaceMcpData['load']>>>
+  >();
+
+  private loadLibrary(workspaceId: string, maxAgeMs: number) {
+    const lib = this.library;
+    if (
+      lib &&
+      lib.workspaceId === workspaceId &&
+      Date.now() - lib.at < maxAgeMs
+    ) {
+      return Promise.resolve(lib.doc);
+    }
+    const pending = this.loading.get(workspaceId);
+    if (pending) return pending;
+    const load = (async () => {
+      let lastError: unknown;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const doc = await this.data.load(
+            workspaceId,
+            this.data.tableDocId(workspaceId, MEDIA_LIBRARY_TABLE)
+          );
+          this.library = { workspaceId, doc, at: Date.now() };
+          return doc;
+        } catch (error) {
+          lastError = error;
+          await new Promise(r => setTimeout(r, 250 * (attempt + 1)));
+        }
+      }
+      throw lastError;
+    })().finally(() => this.loading.delete(workspaceId));
+    this.loading.set(workspaceId, load);
+    return load;
+  }
+
   private async findRow(workspaceId: string, id: string) {
     const cacheKey = `${workspaceId}/${id}`;
     const cached = this.cache.get(cacheKey);
     if (cached && Date.now() - cached.at < CACHE_MS) return cached.row;
     this.cache.delete(cacheKey);
-    const doc = await this.data.load(
-      workspaceId,
-      this.data.tableDocId(workspaceId, MEDIA_LIBRARY_TABLE)
-    );
-    const row = doc ? (tableRow(doc, id) as MediaLibraryRow | null) : null;
-    const valid = row && typeof row.key === 'string' ? row : null;
+    const pick = (doc: Awaited<ReturnType<WorkspaceMcpData['load']>>) => {
+      const row = doc ? (tableRow(doc, id) as MediaLibraryRow | null) : null;
+      return row && typeof row.key === 'string' ? row : null;
+    };
+    let valid = pick(await this.loadLibrary(workspaceId, CACHE_MS));
+    // a file added a moment ago: read the library again (shared, at most every 2s)
+    if (!valid) valid = pick(await this.loadLibrary(workspaceId, 2_000));
     // only hits are cached: a file added a moment ago must not stay missing
     if (valid) {
       if (this.cache.size > 2000) this.cache.clear();

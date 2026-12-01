@@ -15,7 +15,7 @@ import {
 
 import type { DatabaseCellRendererProps } from '../../../types';
 
-const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg|avif|bmp)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
 const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv)$/i;
 
 const urlPath = (url: string) => {
