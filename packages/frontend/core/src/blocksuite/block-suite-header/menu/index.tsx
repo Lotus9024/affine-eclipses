@@ -6,6 +6,7 @@ import {
   MenuSub,
 } from '@affine/component/ui/menu';
 import { PageKindMenu } from '@affine/core/components/eclipses/employees/page-kind-menu';
+import { useRightSidebarHidden } from '@affine/core/components/eclipses/use-right-sidebar-hidden';
 import { PageHistoryModal } from '@affine/core/components/affine/page-history-modal';
 import { useGuard } from '@affine/core/components/guard';
 import { useBlockSuiteMetaHelper } from '@affine/core/components/hooks/affine/use-block-suite-meta-helper';
@@ -158,6 +159,7 @@ const PageHeaderMenuItem = ({
   const { duplicate } = useBlockSuiteMetaHelper();
 
   const view = useService(ViewService).view;
+  const rightSidebarHidden = useRightSidebarHidden();
 
   const openSidePanel = useCallback(
     (id: string) => {
@@ -401,7 +403,7 @@ const PageHeaderMenuItem = ({
       >
         {t['com.affine.page-properties.page-info.view']()}
       </MenuItem>
-      {currentMode === 'page' ? (
+      {rightSidebarHidden ? null : currentMode === 'page' ? (
         <MenuItem
           prefixIcon={<TocIcon />}
           data-testid="editor-option-toc"

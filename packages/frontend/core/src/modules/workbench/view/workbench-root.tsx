@@ -1,5 +1,6 @@
 import { ResizePanel } from '@affine/component/resize-panel';
 import { AffineErrorComponent } from '@affine/core/components/affine/affine-error-boundary/affine-error-fallback';
+import { useRightSidebarHidden } from '@affine/core/components/eclipses/use-right-sidebar-hidden';
 import { workbenchRoutes } from '@affine/core/desktop/workbench-router';
 import {
   appSettingAtom,
@@ -41,6 +42,7 @@ export const WorkbenchRoot = memo(() => {
   (window as any).workbench = workbench;
 
   const views = useLiveData(workbench.views$);
+  const rightSidebarHidden = useRightSidebarHidden();
 
   const location = useLocation();
   const basename = location.pathname.match(/\/workspace\/[^/]+/g)?.[0] ?? '/';
@@ -70,7 +72,7 @@ export const WorkbenchRoot = memo(() => {
         renderer={panelRenderer}
         onMove={onMove}
       />
-      <WorkbenchSidebar />
+      {rightSidebarHidden ? null : <WorkbenchSidebar />}
     </ViewIslandRegistryProvider>
   );
 });

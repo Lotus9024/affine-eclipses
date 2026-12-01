@@ -20,6 +20,8 @@ export const section = style({
   display: 'flex',
   flexDirection: 'column',
   gap: 4,
+  // same side margin as the page text on a narrow page (the editor does this)
+  '@container': { 'viewport (width <= 640px)': { padding: '0 24px' } },
 });
 
 export const header = style({

@@ -1,5 +1,6 @@
 import { Scrollable } from '@affine/component';
 import { PageDetailLoading } from '@affine/component/page-detail-skeleton';
+import { useRightSidebarHidden } from '@affine/core/components/eclipses/use-right-sidebar-hidden';
 import { AIAppEvents, type AIChatParams } from '@affine/core/blocksuite/ai';
 import type { AffineEditorContainer } from '@affine/core/blocksuite/block-suite-editor';
 import { EditorOutlineViewer } from '@affine/core/blocksuite/outline-viewer';
@@ -102,7 +103,10 @@ const DetailPageImpl = memo(function DetailPageImpl() {
   const isInTrash = useLiveData(doc.meta$.map(meta => meta.trash));
   const editorContainer = useLiveData(editor.editorContainer$);
 
-  const isSideBarOpen = useLiveData(workbench.sidebarOpen$);
+  // EclipSes: a hidden right sidebar (phone/Fold) counts as closed
+  const rightSidebarHidden = useRightSidebarHidden();
+  const isSideBarOpen =
+    useLiveData(workbench.sidebarOpen$) && !rightSidebarHidden;
   const { appSettings } = useAppSettingHelper();
 
   const peekView = useService(PeekViewService).peekView;
@@ -360,7 +364,9 @@ const DetailPageImpl = memo(function DetailPageImpl() {
             <EditorOutlineViewer
               editor={editorContainer?.host ?? null}
               show={mode === 'page' && !isSideBarOpen}
-              openOutlinePanel={openOutlinePanel}
+              openOutlinePanel={
+                rightSidebarHidden ? undefined : openOutlinePanel
+              }
             />
           </AffineErrorBoundary>
           {isInTrash ? <TrashPageFooter /> : null}

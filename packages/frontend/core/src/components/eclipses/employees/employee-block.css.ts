@@ -2,9 +2,13 @@
 // and its dialogs.
 import { cssVar } from '@toeverything/theme';
 import { cssVarV2 } from '@toeverything/theme/v2';
-import { style, styleVariants } from '@vanilla-extract/css';
+import { globalStyle, style, styleVariants } from '@vanilla-extract/css';
 
 const mobile = 'screen and (max-width: 640px)';
+// The block's own width, not the screen's: a wide screen can still hold a
+// narrow page (Fold or tablet with the sidebar open, split view).
+const narrow = 'eclipses-employee (width <= 640px)';
+const touch = '(pointer: coarse)';
 const soft = 'color-mix(in srgb, currentColor 6%, transparent)';
 const line = cssVarV2('layer/insideBorder/border');
 const secondary = cssVarV2('text/secondary');
@@ -17,6 +21,8 @@ export const container = style({
   justifyContent: 'center',
   // long one-line texts must not widen the page on phones
   contain: 'inline-size',
+  containerType: 'inline-size',
+  containerName: 'eclipses-employee',
 });
 
 export const root = style({
@@ -30,7 +36,21 @@ export const root = style({
   boxSizing: 'border-box',
   color: cssVarV2('text/primary'),
   fontSize: 14,
-  '@media': { [mobile]: { padding: '4px 16px 12px', gap: 12 } },
+  // same side margin as the page text on a narrow page (the editor does this)
+  '@container': { 'viewport (width <= 640px)': { padding: '4px 24px 16px' } },
+  '@media': {
+    [mobile]: {
+      // stronger than the container rule above: the phone app keeps 16px
+      selectors: {
+        [`${container} &`]: { padding: '4px 16px 12px', gap: 12 },
+      },
+    },
+  },
+});
+
+// finger-sized buttons on touch screens (phones, Fold, tablets)
+globalStyle(`${root} button`, {
+  '@media': { [touch]: { minHeight: 36, minWidth: 36 } },
 });
 
 export const toolbar = style({
@@ -64,7 +84,7 @@ export const head = style({
   cursor: 'pointer',
   userSelect: 'none',
   WebkitTapHighlightColor: 'transparent',
-  '@media': { [mobile]: { gap: 14 } },
+  '@container': { [narrow]: { gap: 14 } },
 });
 
 export const photo = style({
@@ -81,8 +101,8 @@ export const photo = style({
   fontWeight: 600,
   color: secondary,
   overflow: 'hidden',
-  '@media': {
-    [mobile]: { width: 64, height: 64, fontSize: 24, borderRadius: 14 },
+  '@container': {
+    [narrow]: { width: 64, height: 64, fontSize: 24, borderRadius: 14 },
   },
 });
 
@@ -108,7 +128,7 @@ export const name = style({
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
-  '@media': { [mobile]: { fontSize: 24, lineHeight: '30px' } },
+  '@container': { [narrow]: { fontSize: 24, lineHeight: '30px' } },
 });
 
 export const date = style({
@@ -128,7 +148,7 @@ export const body = style({
   flexDirection: 'column',
   minWidth: 0,
   paddingTop: 18,
-  '@media': { [mobile]: { paddingTop: 14 } },
+  '@container': { [narrow]: { paddingTop: 14 } },
 });
 
 // ---- the 3 small cards
@@ -136,7 +156,7 @@ export const cards = style({
   display: 'grid',
   gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
   gap: 10,
-  '@media': { [mobile]: { gap: 6 } },
+  '@container': { [narrow]: { gap: 6 } },
 });
 
 export const card = style({
@@ -147,7 +167,7 @@ export const card = style({
   padding: '10px 12px',
   borderRadius: 10,
   background: soft,
-  '@media': { [mobile]: { padding: '9px 9px' } },
+  '@container': { [narrow]: { padding: '9px 9px' } },
 });
 
 export const cardLabel = style({
@@ -171,14 +191,14 @@ export const cardValue = style({
   fontVariantNumeric: 'tabular-nums',
   whiteSpace: 'nowrap',
   minWidth: 0,
-  '@media': { [mobile]: { fontSize: 17, lineHeight: '22px' } },
+  '@container': { [narrow]: { fontSize: 17, lineHeight: '22px' } },
 });
 
 export const cardStatus = style({
   fontSize: 15,
   overflow: 'hidden',
   textOverflow: 'ellipsis',
-  '@media': { [mobile]: { fontSize: 13 } },
+  '@container': { [narrow]: { fontSize: 13 } },
 });
 
 export const cardSub = style({
@@ -187,16 +207,19 @@ export const cardSub = style({
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
-  '@media': { [mobile]: { fontSize: 11 } },
+  '@container': { [narrow]: { fontSize: 11 } },
 });
 
 export const clockButton = style({
   marginTop: 8,
   alignSelf: 'flex-start',
-  minWidth: 110,
-  '@media': {
-    [mobile]: { alignSelf: 'stretch', minWidth: 0, padding: '0 6px' },
+  // never wider than its card, whatever the screen
+  minWidth: 'min(110px, 100%)',
+  maxWidth: '100%',
+  '@container': {
+    [narrow]: { alignSelf: 'stretch', minWidth: 0, padding: '0 6px' },
   },
+  '@media': { [touch]: { height: 36 } },
 });
 
 export const dot = style({
@@ -226,7 +249,7 @@ export const divider = style({
   height: 1,
   background: line,
   margin: '18px 0 10px',
-  '@media': { [mobile]: { margin: '14px 0 8px' } },
+  '@container': { [narrow]: { margin: '14px 0 8px' } },
 });
 
 export const sectionHead = style({

@@ -38,6 +38,9 @@ const AffineEditorSettingSchema = z.object({
   displayDocInfo: z.boolean().default(true),
   // EclipSes: off by default (each user can turn it on in Settings > Editor)
   displayBiDirectionalLink: z.boolean().default(false),
+  // EclipSes: right sidebar (properties, comments, outline…) on phones,
+  // foldables and tablets; off by default so the page gets the whole screen
+  rightSidebarOnTouch: z.boolean().default(false),
   edgelessDefaultTheme: z
     .enum(['specified', 'dark', 'light', 'auto'])
     .default('specified'),

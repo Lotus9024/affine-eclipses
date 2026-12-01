@@ -32,6 +32,10 @@ export const root = style({
   boxSizing: 'border-box',
   color: cssVarV2('text/primary'),
   fontSize: 14,
+  selectors: {
+    // Fold / tablet: same side margin as the page text, no empty sides
+    'html[data-eclipses-touch="true"] &': { padding: '4px 24px 8px' },
+  },
   '@media': { [mobile]: { padding: '4px 16px 8px', gap: 10 } },
 });
 

@@ -1,5 +1,6 @@
 import { IconButton } from '@affine/component';
 import { AffineErrorBoundary } from '@affine/core/components/affine/affine-error-boundary';
+import { useRightSidebarHidden } from '@affine/core/components/eclipses/use-right-sidebar-hidden';
 import { RightSidebarIcon } from '@blocksuite/icons/rc';
 import { useLiveData, useService } from '@toeverything/infra';
 import { Suspense, useCallback } from 'react';
@@ -49,6 +50,7 @@ export const RouteContainer = () => {
   const workbench = useService(WorkbenchService).workbench;
   const view = useService(ViewService).view;
   const sidebarOpen = useLiveData(workbench.sidebarOpen$);
+  const rightSidebarHidden = useRightSidebarHidden();
   const handleToggleSidebar = useCallback(() => {
     workbench.toggleSidebar();
   }, [workbench]);
@@ -71,13 +73,15 @@ export const RouteContainer = () => {
           viewId={view.id}
           className={styles.viewHeaderContainer}
         />
-        {!BUILD_CONFIG.isElectron && viewPosition.isLast && (
-          <ToggleButton
-            show={!sidebarOpen}
-            className={styles.rightSidebarButton}
-            onToggle={handleToggleSidebar}
-          />
-        )}
+        {!BUILD_CONFIG.isElectron &&
+          viewPosition.isLast &&
+          !rightSidebarHidden && (
+            <ToggleButton
+              show={!sidebarOpen}
+              className={styles.rightSidebarButton}
+              onToggle={handleToggleSidebar}
+            />
+          )}
       </div>
 
       <AffineErrorBoundary>

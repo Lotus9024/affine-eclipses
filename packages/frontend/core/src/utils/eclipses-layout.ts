@@ -45,8 +45,12 @@ function writeCookie(layout: Layout): boolean {
   return readCookie() === layout;
 }
 
-/** Only the server's notion of a phone/tablet honours the cookie. */
-function isPhoneDevice() {
+/**
+ * Phones, foldables and tablets (the server's notion: only these honour the
+ * cookie). Computers, touch laptops included, are not.
+ */
+export function isPhoneDevice() {
+  if (typeof navigator === 'undefined') return false;
   const uaData = (navigator as { userAgentData?: { mobile?: boolean } })
     .userAgentData;
   return uaData?.mobile === true || MOBILE_UA.test(navigator.userAgent);
@@ -82,6 +86,8 @@ function switchTo(layout: Layout): boolean {
 export function syncEclipsesLayout(current: Layout): boolean {
   try {
     if (typeof window === 'undefined' || !isPhoneDevice()) return true;
+    // lets CSS tighten the desktop app on a wide touch screen (Fold, tablet)
+    document.documentElement.dataset.eclipsesTouch = 'true';
 
     const wanted = wantedLayout(current);
     if (wanted !== current) {

@@ -50,6 +50,12 @@ export const Page = () => {
     },
     [editorSetting]
   );
+  const handleRightSidebarOnTouchChange = useCallback(
+    (checked: boolean) => {
+      editorSetting.set('rightSidebarOnTouch', checked);
+    },
+    [editorSetting]
+  );
   const handleDisplayBiDirectionalLinkChange = useCallback(
     (checked: boolean) => {
       editorSetting.set('displayBiDirectionalLink', checked);
@@ -101,6 +107,16 @@ export const Page = () => {
           data-testid="display-bi-link-trigger"
           checked={settings.displayBiDirectionalLink}
           onChange={handleDisplayBiDirectionalLinkChange}
+        />
+      </SettingRow>
+      <SettingRow
+        name="Painel lateral direito no celular/Fold"
+        desc="Mostra o painel da direita (propriedades, comentários, sumário) em celulares, no Fold aberto e em tablets. Desligado, a página usa a tela toda."
+      >
+        <Switch
+          data-testid="right-sidebar-on-touch-trigger"
+          checked={settings.rightSidebarOnTouch}
+          onChange={handleRightSidebarOnTouchChange}
         />
       </SettingRow>
     </SettingWrapper>
