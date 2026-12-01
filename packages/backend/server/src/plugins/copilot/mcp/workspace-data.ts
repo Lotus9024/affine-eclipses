@@ -21,6 +21,7 @@ export const WORKSPACE_TABLE_KEYS: Record<string, string> = {
   employeeTimeEntries: 'id',
   employeeAgenda: 'id',
   employeeAgendaChecks: 'id',
+  pendencyAssignments: 'id',
 };
 
 export type JsonValue =

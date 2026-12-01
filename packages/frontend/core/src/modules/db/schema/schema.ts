@@ -131,6 +131,18 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
     doneAt: f.number().optional(),
     note: f.string().optional(),
   },
+  // EclipSes: who handles each row of a "Pendências" database;
+  // id = `${docId}:${rowId}`
+  pendencyAssignments: {
+    id: f.string().primaryKey(),
+    docId: f.string(),
+    rowId: f.string(),
+    employeeId: f.string().optional(),
+    /** account of the assignee (a manager assigning to themselves) */
+    userId: f.string().optional(),
+    assignedAt: f.number().optional(),
+    assignedBy: f.string().optional(),
+  },
   explorerIcon: {
     /**
      * ${doc|collection|folder|tag}:${id}
@@ -151,6 +163,9 @@ export type EmployeeAgendaTask = ORMEntity<
 >;
 export type EmployeeAgendaCheck = ORMEntity<
   AFFiNEWorkspaceDbSchema['employeeAgendaChecks']
+>;
+export type PendencyAssignment = ORMEntity<
+  AFFiNEWorkspaceDbSchema['pendencyAssignments']
 >;
 export type MediaLibraryFile = ORMEntity<
   AFFiNEWorkspaceDbSchema['mediaLibrary']

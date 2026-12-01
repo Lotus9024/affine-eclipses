@@ -37,7 +37,7 @@ import { DEFAULT_CYCLE_START, DEFAULT_WORK_DAYS } from './model';
 import { useEmployees, useSetPageKind, useViewer } from './use-employees';
 
 /** Sidebar placement of a page: its link node and the brand (top folder) */
-const useSidebarPlace = () => {
+export const useSidebarPlace = () => {
   const dbService = useService(WorkspaceDBService);
   return useCallback(
     (docId: string) => {

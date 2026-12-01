@@ -5,6 +5,7 @@ import {
   MenuSeparator,
   MenuSub,
 } from '@affine/component/ui/menu';
+import { PageKindMenu } from '@affine/core/components/eclipses/employees/page-kind-menu';
 import { PageHistoryModal } from '@affine/core/components/affine/page-history-modal';
 import { useGuard } from '@affine/core/components/guard';
 import { useBlockSuiteMetaHelper } from '@affine/core/components/hooks/affine/use-block-suite-meta-helper';
@@ -373,6 +374,7 @@ const PageHeaderMenuItem = ({
           ? t['com.affine.favoritePageOperation.remove']()
           : t['com.affine.favoritePageOperation.add']()}
       </MenuItem>
+      {!isJournal && canEdit ? <PageKindMenu docId={pageId} /> : null}
       <MenuSeparator />
       <MenuItem
         prefixIcon={<OpenInNewIcon />}

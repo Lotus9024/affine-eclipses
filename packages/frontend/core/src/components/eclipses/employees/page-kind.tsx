@@ -1,14 +1,31 @@
 // EclipSes: special pages. A page marked as 'employees' (the brand's
 // "Funcionários") or 'employee' (one employee) shows its panel under the title;
-// the rest of the page stays a normal editable page.
+// the rest of the page stays a normal editable page. 'pendencias' shows a
+// board built from the page's own database.
 import { AffineErrorBoundary } from '@affine/core/components/affine/affine-error-boundary';
+import type { Store } from '@blocksuite/affine/store';
+
+import { PendenciasPanel } from '../pendencias/pendencias-panel';
 
 import { EmployeePanel } from './employee-panel';
 import { EmployeesPanel } from './employees-panel';
 import { usePageKind } from './use-employees';
 
-export const EclipsesPageKind = ({ docId }: { docId: string }) => {
+export const EclipsesPageKind = ({
+  docId,
+  doc,
+}: {
+  docId: string;
+  doc?: Store;
+}) => {
   const { kind, employeeId } = usePageKind(docId);
+  if (kind === 'pendencias') {
+    return (
+      <AffineErrorBoundary>
+        <PendenciasPanel docId={docId} doc={doc} />
+      </AffineErrorBoundary>
+    );
+  }
   if (kind === 'employees') {
     return (
       <AffineErrorBoundary>

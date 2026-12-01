@@ -14,6 +14,7 @@ export type {
   EmployeeAgendaTask,
   EmployeeTimeEntry,
   MediaLibraryFile,
+  PendencyAssignment,
 } from './schema';
 export { WorkspaceDBService } from './services/db';
 

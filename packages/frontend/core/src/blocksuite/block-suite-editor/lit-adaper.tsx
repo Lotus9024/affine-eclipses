@@ -269,7 +269,9 @@ export const BlocksuiteDocEditor = forwardRef<
         ) : (
           <BlocksuiteEditorJournalDocTitle page={page} />
         )}
-        {!isJournal && !shared ? <EclipsesPageKind docId={page.id} /> : null}
+        {!isJournal && !shared ? (
+          <EclipsesPageKind docId={page.id} doc={page} />
+        ) : null}
         {!shared && displayDocInfo ? (
           <div className={styles.docPropertiesTableContainer}>
             <WorkspacePropertiesTable

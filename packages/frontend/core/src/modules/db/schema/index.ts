@@ -6,6 +6,7 @@ export type {
   EmployeeAgendaTask,
   EmployeeTimeEntry,
   MediaLibraryFile,
+  PendencyAssignment,
 } from './schema';
 export {
   AFFiNE_WORKSPACE_DB_SCHEMA,

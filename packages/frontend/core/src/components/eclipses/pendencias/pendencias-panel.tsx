@@ -1,0 +1,717 @@
+import { DocsService } from '@affine/core/modules/doc';
+// EclipSes: panel of a "Pendências" page — tabs (mine, each employee of the
+// brand, unclaimed) with a board grouped by Status, built from the page's own
+// database. Who handles each row lives in `pendencyAssignments`; the name is
+// also written to the row's "Responsável" cell.
+import {
+  Button,
+  IconButton,
+  Menu,
+  MenuItem,
+  MenuSeparator,
+  MenuSub,
+} from '@affine/component';
+import { AuthService } from '@affine/core/modules/cloud';
+import {
+  type Employee,
+  type PendencyAssignment,
+  WorkspaceDBService,
+} from '@affine/core/modules/db';
+import { PeekViewService } from '@affine/core/modules/peek-view';
+import type { Store } from '@blocksuite/affine/store';
+import {
+  AccountIcon,
+  ArrowRightSmallIcon,
+  CenterPeekIcon,
+  CloseIcon,
+  FlashPanelIcon,
+  HandIcon,
+  InboxIcon,
+  MemberIcon,
+  MoreHorizontalIcon,
+  ProgressIcon,
+  SendIcon,
+  TagIcon,
+  UserIcon,
+} from '@blocksuite/icons/rc';
+import { LiveData, useLiveData, useService } from '@toeverything/infra';
+import {
+  type DragEvent,
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useState,
+} from 'react';
+
+import { useSidebarPlace } from '../employees/employees-panel';
+import { useEmployees, useViewer } from '../employees/use-employees';
+import * as styles from './pendencias-panel.css';
+import {
+  databaseElement,
+  isResolved,
+  openRowDetail,
+  type PendencyBoard,
+  type PendencyRow,
+  sameName,
+  type SelectOption,
+  usePendencyBoard,
+} from './use-pendencias';
+
+const CLEAR = null as unknown as string;
+const NO_STATUS = '__none__';
+
+type Owner =
+  | { kind: 'employee'; employee: Employee }
+  | { kind: 'user'; userId: string; name: string }
+  | { kind: 'text'; name: string };
+
+type Target = { employee: Employee } | { me: true } | null;
+
+const ownerName = (owner: Owner) =>
+  owner.kind === 'employee' ? owner.employee.name : owner.name;
+
+const Avatar = ({ employee }: { employee: Employee }) =>
+  employee.photo ? (
+    <img className={styles.avatar} src={employee.photo} alt="" />
+  ) : (
+    <span className={styles.avatar}>
+      {employee.name.trim().charAt(0).toUpperCase()}
+    </span>
+  );
+
+const Tag = ({ option, icon }: { option?: SelectOption; icon?: ReactNode }) =>
+  option ? (
+    <span className={styles.tag} style={{ background: option.color }}>
+      {icon ? <span className={styles.tagIcon}>{icon}</span> : null}
+      {option.value}
+    </span>
+  ) : null;
+
+const useAssignments = (docId: string) => {
+  const dbService = useService(WorkspaceDBService);
+  const rows = useLiveData(
+    useMemo(
+      () =>
+        LiveData.from(
+          dbService.db.pendencyAssignments.find$() as Parameters<
+            typeof LiveData.from
+          >[0],
+          [] as PendencyAssignment[]
+        ),
+      [dbService]
+    )
+  ) as PendencyAssignment[] | null;
+  return useMemo(() => {
+    const map = new Map<string, PendencyAssignment>();
+    for (const row of rows ?? []) {
+      if (row && row.docId === docId) map.set(row.rowId, row);
+    }
+    return map;
+  }, [rows, docId]);
+};
+
+/** EclipSes: a row linked to its ticket page shows the page title */
+const RowTitle = ({ title, docId }: { title: string; docId?: string }) => {
+  const docs = useService(DocsService);
+  const doc = useLiveData(docId ? docs.list.doc$(docId) : null);
+  const docTitle = useLiveData(doc ? doc.title$ : null);
+  const text = (docTitle || title).trim();
+  return <>{text || 'Sem título'}</>;
+};
+
+export const PendenciasPanel = ({
+  docId,
+  doc,
+}: {
+  docId: string;
+  doc?: Store | null;
+}) => {
+  const { board, setStatus, setResponsibleText } = usePendencyBoard(doc);
+  const { employees } = useEmployees();
+  const { userId, isManager } = useViewer();
+  const account = useLiveData(useService(AuthService).session.account$);
+  const dbService = useService(WorkspaceDBService);
+  const peekView = useService(PeekViewService).peekView;
+  const sidebarPlace = useSidebarPlace();
+  const assignments = useAssignments(docId);
+  const readonly = !doc || doc.readonly;
+
+  const brand = useMemo(
+    () => sidebarPlace(docId).brand,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sidebarPlace, docId, employees.length]
+  );
+  const team = useMemo(
+    () => (brand ? employees.filter(e => e.brand === brand) : []),
+    [brand, employees]
+  );
+  const myEmployee = useMemo(
+    () => (userId ? team.find(e => e.userId === userId) : undefined),
+    [team, userId]
+  );
+  const myName = myEmployee?.name || account?.label || 'Eu';
+
+  const ownerOf = useCallback(
+    (row: PendencyRow): Owner | null => {
+      const assigned = assignments.get(row.id);
+      if (assigned?.employeeId) {
+        const employee = employees.find(e => e.id === assigned.employeeId);
+        if (employee) return { kind: 'employee', employee };
+      }
+      if (assigned?.userId) {
+        return {
+          kind: 'user',
+          userId: assigned.userId,
+          name: row.responsibleText || 'Gerência',
+        };
+      }
+      if (!row.responsibleText) return null;
+      const byName = team.find(e => sameName(e.name, row.responsibleText));
+      if (byName) return { kind: 'employee', employee: byName };
+      return { kind: 'text', name: row.responsibleText };
+    },
+    [assignments, employees, team]
+  );
+
+  const isMine = useCallback(
+    (owner: Owner | null) => {
+      if (!owner || !userId) return false;
+      if (owner.kind === 'employee') return owner.employee.userId === userId;
+      if (owner.kind === 'user') return owner.userId === userId;
+      return sameName(owner.name, account?.label);
+    },
+    [account?.label, userId]
+  );
+
+  const rows = useMemo(
+    () =>
+      (board?.rows ?? []).map(row => ({
+        row,
+        owner: ownerOf(row),
+        resolved: isResolved(
+          board?.statusOptions.find(o => o.id === row.statusId)
+        ),
+      })),
+    [board, ownerOf]
+  );
+
+  type TabKey = string;
+  const tabs = useMemo(() => {
+    const open = (list: typeof rows) => list.filter(r => !r.resolved).length;
+    const mine = rows.filter(r => isMine(r.owner));
+    const free = rows.filter(r => !r.owner && !r.resolved);
+    const list: {
+      key: TabKey;
+      label: string;
+      employee?: Employee;
+      icon?: ReactNode;
+      items: typeof rows;
+      count: number;
+      hideEmpty?: boolean;
+      showOwner?: boolean;
+    }[] = [
+      {
+        key: 'mine',
+        label: 'Minhas pendências',
+        icon: account?.avatar ? (
+          <img className={styles.avatar} src={account.avatar} alt="" />
+        ) : (
+          <AccountIcon className={styles.tabIcon} />
+        ),
+        items: mine,
+        count: 0,
+      },
+    ];
+    if (isManager) {
+      for (const employee of team) {
+        if (employee.userId && employee.userId === userId) continue;
+        const items = rows.filter(
+          r =>
+            r.owner?.kind === 'employee' && r.owner.employee.id === employee.id
+        );
+        list.push({
+          key: `employee:${employee.id}`,
+          label: employee.name,
+          employee,
+          items,
+          count: 0,
+        });
+      }
+    }
+    list.push({
+      key: 'free',
+      label: 'Sem resgate',
+      icon: <InboxIcon className={styles.tabIcon} />,
+      items: free,
+      count: 0,
+      hideEmpty: true,
+    });
+    if (isManager) {
+      const shown = new Set(list.flatMap(t => t.items.map(r => r.row.id)));
+      const others = rows.filter(r => r.owner && !shown.has(r.row.id));
+      if (others.length) {
+        list.push({
+          key: 'others',
+          label: 'Outros responsáveis',
+          icon: <MemberIcon className={styles.tabIcon} />,
+          items: others,
+          count: 0,
+          showOwner: true,
+        });
+      }
+    }
+    for (const t of list) t.count = open(t.items);
+    return list;
+  }, [account?.avatar, isManager, isMine, rows, team, userId]);
+
+  const [tabKey, setTabKey] = useState<TabKey>('mine');
+  const current = tabs.find(t => t.key === tabKey) ?? tabs[0];
+
+  const assign = useCallback(
+    (row: PendencyRow, target: Target) => {
+      if (readonly) return;
+      const table = dbService.db.pendencyAssignments;
+      const id = `${docId}:${row.id}`;
+      if (!target) {
+        if (table.get(id)) table.delete(id);
+        setResponsibleText(row.id, '');
+        return;
+      }
+      const employee = 'employee' in target ? target.employee : myEmployee;
+      const patch = {
+        docId,
+        rowId: row.id,
+        employeeId: employee?.id ?? CLEAR,
+        userId: (employee ? employee.userId : userId) ?? CLEAR,
+        assignedAt: Date.now(),
+        assignedBy: userId ?? CLEAR,
+      };
+      if (table.get(id)) table.update(id, patch);
+      else table.create({ id, ...patch });
+      setResponsibleText(row.id, employee ? employee.name : myName);
+    },
+    [dbService, docId, myEmployee, myName, readonly, setResponsibleText, userId]
+  );
+
+  const open = useCallback(
+    (row: PendencyRow) => {
+      if (!board) return;
+      if (row.docRefId) {
+        peekView
+          .open({
+            type: 'doc',
+            docRef: {
+              docId: row.docRefId,
+              databaseId: board.databaseId,
+              databaseDocId: docId,
+              databaseRowId: row.id,
+            },
+          })
+          .catch(console.error);
+        return;
+      }
+      openRowDetail(board.databaseId, row.id);
+    },
+    [board, docId, peekView]
+  );
+
+  const [tableOpen, setTableOpen] = useState(false);
+
+  if (!board) {
+    return (
+      <div className={styles.container}>
+        <div className={styles.root} data-eclipses-pendencias-panel>
+          <div className={styles.empty}>
+            Esta página ainda não tem uma base com a coluna Status.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.container}>
+      {tableOpen ? null : (
+        <style>{`affine-database[data-block-id="${CSS.escape(
+          board.databaseId
+        )}"]{display:none !important}`}</style>
+      )}
+      <div className={styles.root} data-eclipses-pendencias-panel>
+        <div className={styles.tabs} role="tablist">
+          {tabs.map(t => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              className={styles.tab}
+              data-active={t.key === current.key}
+              onClick={() => setTabKey(t.key)}
+            >
+              {t.employee ? <Avatar employee={t.employee} /> : t.icon}
+              {t.label}
+              {t.count ? (
+                <span className={styles.tabCount}>{t.count}</span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+
+        <BoardView
+          key={current.key}
+          board={board}
+          items={current.items}
+          hideEmpty={!!current.hideEmpty}
+          showOwner={!!current.showOwner}
+          readonly={readonly}
+          team={team}
+          meOption={isManager && !myEmployee}
+          isMine={isMine}
+          onOpen={open}
+          onAssign={assign}
+          onStatus={setStatus}
+        />
+
+        <button
+          type="button"
+          className={styles.tableToggle}
+          onClick={() => {
+            setTableOpen(v => !v);
+            if (!tableOpen) {
+              requestAnimationFrame(() =>
+                databaseElement(board.databaseId)?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'start',
+                })
+              );
+            }
+          }}
+        >
+          <ArrowRightSmallIcon
+            className={styles.toggleIcon}
+            data-open={tableOpen}
+          />
+          Tabela completa
+        </button>
+      </div>
+    </div>
+  );
+};
+
+type Item = { row: PendencyRow; owner: Owner | null; resolved: boolean };
+
+const BoardView = ({
+  board,
+  items,
+  hideEmpty,
+  showOwner,
+  readonly,
+  team,
+  meOption,
+  isMine,
+  onOpen,
+  onAssign,
+  onStatus,
+}: {
+  board: PendencyBoard;
+  items: Item[];
+  hideEmpty: boolean;
+  showOwner: boolean;
+  readonly: boolean;
+  team: Employee[];
+  meOption: boolean;
+  isMine: (owner: Owner | null) => boolean;
+  onOpen: (row: PendencyRow) => void;
+  onAssign: (row: PendencyRow, target: Target) => void;
+  onStatus: (rowId: string, optionId: string) => void;
+}) => {
+  const [over, setOver] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+
+  const groups = useMemo(() => {
+    const urgency = new Map(board.urgencyOptions.map((o, i) => [o.id, i]));
+    const rank = (item: Item) =>
+      item.row.urgencyId !== undefined
+        ? (urgency.get(item.row.urgencyId) ?? 999)
+        : 999;
+    const sorted = [...items].sort(
+      (a, b) => rank(a) - rank(b) || a.row.index - b.row.index
+    );
+    const known = new Set(board.statusOptions.map(o => o.id));
+    const list = board.statusOptions.map(option => ({
+      id: option.id,
+      option: option as SelectOption | undefined,
+      items: sorted.filter(i => i.row.statusId === option.id),
+    }));
+    const loose = sorted.filter(
+      i => !i.row.statusId || !known.has(i.row.statusId)
+    );
+    if (loose.length) {
+      list.unshift({ id: NO_STATUS, option: undefined, items: loose });
+    }
+    return hideEmpty ? list.filter(g => g.items.length) : list;
+  }, [board, hideEmpty, items]);
+
+  const drop = (event: DragEvent, groupId: string) => {
+    event.preventDefault();
+    setOver(null);
+    const rowId = event.dataTransfer.getData('text/x-eclipses-pendency');
+    if (!rowId || groupId === NO_STATUS || readonly) return;
+    onStatus(rowId, groupId);
+  };
+
+  if (!groups.length) {
+    return <div className={styles.empty}>Nenhuma pendência aqui.</div>;
+  }
+
+  return (
+    <div className={styles.board}>
+      {groups.map(group => (
+        <div
+          key={group.id}
+          className={styles.group}
+          data-over={over === group.id}
+          onDragOver={event => {
+            if (!dragging || group.id === NO_STATUS) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+            if (over !== group.id) setOver(group.id);
+          }}
+          onDragLeave={event => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+              setOver(o => (o === group.id ? null : o));
+            }
+          }}
+          onDrop={event => drop(event, group.id)}
+        >
+          <div className={styles.groupHead}>
+            {group.option ? (
+              <Tag option={group.option} />
+            ) : (
+              <span>Sem status</span>
+            )}
+            <span>{group.items.length}</span>
+          </div>
+          {group.items.length ? (
+            group.items.map(item => (
+              <Card
+                key={item.row.id}
+                item={item}
+                board={board}
+                showOwner={showOwner}
+                readonly={readonly}
+                team={team}
+                meOption={meOption}
+                mine={isMine(item.owner)}
+                dragging={dragging === item.row.id}
+                onDragState={setDragging}
+                onOpen={onOpen}
+                onAssign={onAssign}
+                onStatus={onStatus}
+              />
+            ))
+          ) : (
+            <div className={styles.groupEmpty}>Vazio</div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const stop = (event: MouseEvent) => event.stopPropagation();
+
+const Card = ({
+  item,
+  board,
+  showOwner,
+  readonly,
+  team,
+  meOption,
+  mine,
+  dragging,
+  onDragState,
+  onOpen,
+  onAssign,
+  onStatus,
+}: {
+  item: Item;
+  board: PendencyBoard;
+  showOwner: boolean;
+  readonly: boolean;
+  team: Employee[];
+  meOption: boolean;
+  mine: boolean;
+  dragging: boolean;
+  onDragState: (rowId: string | null) => void;
+  onOpen: (row: PendencyRow) => void;
+  onAssign: (row: PendencyRow, target: Target) => void;
+  onStatus: (rowId: string, optionId: string) => void;
+}) => {
+  const { row, owner } = item;
+  const urgency = board.urgencyOptions.find(o => o.id === row.urgencyId);
+  const type = board.typeOptions.find(o => o.id === row.typeId);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const people = (
+    <>
+      {meOption ? (
+        <MenuItem
+          prefixIcon={<AccountIcon />}
+          selected={mine}
+          onSelect={() => onAssign(row, { me: true })}
+        >
+          Eu
+        </MenuItem>
+      ) : null}
+      {team.map(employee => (
+        <MenuItem
+          key={employee.id}
+          prefixIcon={<Avatar employee={employee} />}
+          selected={
+            owner?.kind === 'employee' && owner.employee.id === employee.id
+          }
+          onSelect={() => onAssign(row, { employee })}
+        >
+          {employee.name}
+        </MenuItem>
+      ))}
+      {!meOption && !team.length ? (
+        <MenuItem disabled>Nenhum funcionário nesta marca</MenuItem>
+      ) : null}
+    </>
+  );
+
+  return (
+    <div
+      className={styles.card}
+      data-dragging={dragging}
+      data-active={menuOpen}
+      draggable={!readonly}
+      onDragStart={event => {
+        event.dataTransfer.setData('text/x-eclipses-pendency', row.id);
+        event.dataTransfer.effectAllowed = 'move';
+        onDragState(row.id);
+      }}
+      onDragEnd={() => onDragState(null)}
+      onClick={event => {
+        // menus are rendered in portals: ignore clicks that come from them
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        onOpen(row);
+      }}
+    >
+      <div className={styles.title}>
+        <RowTitle title={row.title} docId={row.docRefId} />
+      </div>
+      <div className={styles.props}>
+        {urgency ? (
+          <div className={styles.prop}>
+            <FlashPanelIcon className={styles.propIcon} />
+            <Tag option={urgency} />
+          </div>
+        ) : null}
+        {type ? (
+          <div className={styles.prop}>
+            <TagIcon className={styles.propIcon} />
+            <Tag option={type} />
+          </div>
+        ) : null}
+        {row.client ? (
+          <div className={styles.prop}>
+            <UserIcon className={styles.propIcon} />
+            <span className={styles.propText}>{row.client}</span>
+          </div>
+        ) : null}
+        {showOwner && owner ? (
+          <div className={styles.prop}>
+            {owner.kind === 'employee' ? (
+              <Avatar employee={owner.employee} />
+            ) : (
+              <MemberIcon className={styles.propIcon} />
+            )}
+            <span className={styles.propText}>{ownerName(owner)}</span>
+          </div>
+        ) : null}
+      </div>
+      {readonly ? null : (
+        <div className={styles.ops} onClick={stop}>
+          {!owner ? (
+            <Button
+              variant="secondary"
+              size="default"
+              className={styles.claim}
+              prefix={<HandIcon />}
+              onClick={() => onAssign(row, { me: true })}
+            >
+              Resgatar
+            </Button>
+          ) : null}
+          <Menu contentOptions={{ align: 'end', onClick: stop }} items={people}>
+            <IconButton
+              className={styles.op}
+              size="16"
+              tooltip="Enviar para"
+              onClick={stop}
+            >
+              <SendIcon />
+            </IconButton>
+          </Menu>
+          <Menu
+            rootOptions={{ open: menuOpen, onOpenChange: setMenuOpen }}
+            contentOptions={{ align: 'end', onClick: stop }}
+            items={
+              <>
+                <MenuItem
+                  prefixIcon={<CenterPeekIcon />}
+                  onSelect={() => onOpen(row)}
+                >
+                  Abrir
+                </MenuItem>
+                <MenuSub
+                  triggerOptions={{ prefixIcon: <SendIcon /> }}
+                  items={people}
+                >
+                  Enviar para
+                </MenuSub>
+                <MenuSub
+                  triggerOptions={{ prefixIcon: <ProgressIcon /> }}
+                  items={board.statusOptions.map(option => (
+                    <MenuItem
+                      key={option.id}
+                      selected={option.id === row.statusId}
+                      onSelect={() => onStatus(row.id, option.id)}
+                    >
+                      <Tag option={option} />
+                    </MenuItem>
+                  ))}
+                >
+                  Status
+                </MenuSub>
+                {owner ? (
+                  <>
+                    <MenuSeparator />
+                    <MenuItem
+                      prefixIcon={<CloseIcon />}
+                      onSelect={() => onAssign(row, null)}
+                    >
+                      Tirar responsável
+                    </MenuItem>
+                  </>
+                ) : null}
+              </>
+            }
+          >
+            <IconButton
+              className={styles.op}
+              size="16"
+              tooltip="Mais opções"
+              onClick={stop}
+            >
+              <MoreHorizontalIcon />
+            </IconButton>
+          </Menu>
+        </div>
+      )}
+    </div>
+  );
+};
