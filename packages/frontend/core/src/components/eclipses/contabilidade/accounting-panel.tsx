@@ -2,12 +2,13 @@
 // saldo e o caixa de cada empresa na AbacatePay, o caixa total e a diferença "sem dono", o botão
 // "Emitir notas", as notas emitidas (XML/PDF e ZIP do mês) e as transações das três empresas.
 // Só o dono do workspace vê o painel; o servidor confere de novo em cada rota.
-import { Button } from '@affine/component';
+import { Button, Tooltip } from '@affine/component';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useViewer } from '../employees/use-employees';
 import * as styles from './accounting-panel.css';
 import { EmitNotesDialog } from './emit-notes-dialog';
+import { FilterMenu } from './filter-menu';
 import {
   type Company,
   COMPANY_LABEL,
@@ -39,14 +40,13 @@ const Money = ({ cents }: { cents: number | null }) => (
 
 const CompanyCard = ({ item }: { item: CompanySummary }) => (
   <div className={styles.card}>
-    <span className={styles.cardLabel}>
-      Saldo {COMPANY_SHORT[item.company]} / Caixa
-    </span>
+    <span className={styles.cardLabel}>{COMPANY_LABEL[item.company]}</span>
     {item.ok ? (
       <>
         <span className={styles.cardValue}>
           <Money cents={item.saldoCents} />
         </span>
+        <span className={styles.cardCaption}>Saldo na AbacatePay</span>
         <span className={styles.cardLine}>
           <span>Caixa</span>
           <Money cents={item.caixaCents} />
@@ -75,6 +75,7 @@ const TotalCard = ({ overview }: { overview: Overview }) => (
     <span className={styles.cardValue}>
       <Money cents={overview.caixaTotalCents} />
     </span>
+    <span className={styles.cardCaption}>Soma dos caixas</span>
     <span className={styles.cardLine}>
       <span>Saldo real AbacatePay</span>
       <Money cents={overview.abacateRealBalanceCents} />
@@ -162,22 +163,21 @@ const NotesSection = ({
   };
 
   return (
-    <section className={styles.root} style={{ gap: 10, padding: 0 }}>
+    <section className={styles.section}>
       <div className={styles.header}>
         <h3 className={styles.sectionTitle}>Notas fiscais</h3>
         <div className={styles.filters}>
-          <select
-            className={styles.select}
+          <FilterMenu
             value={month}
-            onChange={event => setMonth(event.target.value)}
-          >
-            <option value="">Todos os meses</option>
-            {recentMonths(24).map(value => (
-              <option key={value} value={value}>
-                {monthLabel(value)}
-              </option>
-            ))}
-          </select>
+            onChange={setMonth}
+            options={[
+              { value: '', label: 'Todos os meses' },
+              ...recentMonths(24).map(value => ({
+                value,
+                label: monthLabel(value),
+              })),
+            ]}
+          />
           <Button
             disabled={!month || downloading !== null}
             loading={downloading === 'zip'}
@@ -381,45 +381,40 @@ const TransactionsSection = ({
   }, [load]);
 
   return (
-    <section className={styles.root} style={{ gap: 10, padding: 0 }}>
+    <section className={styles.section}>
       <div className={styles.header}>
         <h3 className={styles.sectionTitle}>Transações</h3>
         <div className={styles.filters}>
-          <select
-            className={styles.select}
+          <FilterMenu
             value={company}
-            onChange={event => setCompany(event.target.value)}
-          >
-            <option value="">Todas as empresas</option>
-            {(Object.keys(COMPANY_LABEL) as Company[]).map(value => (
-              <option key={value} value={value}>
-                {COMPANY_LABEL[value]}
-              </option>
-            ))}
-          </select>
-          <select
-            className={styles.select}
+            onChange={setCompany}
+            options={[
+              { value: '', label: 'Todas as empresas' },
+              ...(Object.keys(COMPANY_LABEL) as Company[]).map(value => ({
+                value,
+                label: COMPANY_LABEL[value],
+              })),
+            ]}
+          />
+          <FilterMenu
             value={kind}
-            onChange={event => setKind(event.target.value)}
-          >
-            <option value="">Todos os tipos</option>
-            {Object.entries(KIND_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <select
-            className={styles.select}
+            onChange={setKind}
+            options={[
+              { value: '', label: 'Todos os tipos' },
+              ...Object.entries(KIND_LABEL).map(([value, label]) => ({
+                value,
+                label,
+              })),
+            ]}
+          />
+          <FilterMenu
             value={period}
-            onChange={event => setPeriod(event.target.value)}
-          >
-            {PERIODS.map(item => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
+            onChange={setPeriod}
+            options={PERIODS.map(item => ({
+              value: item.value,
+              label: item.label,
+            }))}
+          />
         </div>
       </div>
       {error && <span className={styles.error}>{error}</span>}
@@ -542,55 +537,55 @@ const AccountingContent = () => {
 
   return (
     <div className={styles.root}>
-      <div className={styles.header}>
-        <div>
-          <h2 className={styles.sectionTitle} style={{ fontSize: 20 }}>
-            Contabilidade geral
-          </h2>
-          <span className={styles.muted}>
-            {overview ? `Atualizado ${dateTime(overview.asOf)}` : ' '}
-            {emitter
-              ? emitter.configured
-                ? ` · NFS-e ${emitter.environment === 'PRODUCAO' ? 'produção' : 'homologação'}, série ${emitter.serie}, certificado até ${dateTime(emitter.certificateNotAfter).slice(0, 10)}`
-                : ` · Emissor desligado: ${EMITTER_REASON_LABEL[emitter.reason] ?? emitter.reason}`
-              : ''}
-          </span>
+      <section className={styles.section} data-first="true">
+        <div className={styles.header}>
+          <h3 className={styles.sectionTitle}>Saldos</h3>
+          <div className={styles.actions}>
+            <Button
+              loading={loading}
+              onClick={() => {
+                refresh().catch(() => undefined);
+                setTxKey(key => key + 1);
+                reloadNotes();
+              }}
+            >
+              Atualizar
+            </Button>
+            <Tooltip
+              content={
+                emitter && !emitter.configured
+                  ? `Emissor desligado: ${EMITTER_REASON_LABEL[emitter.reason] ?? emitter.reason}`
+                  : undefined
+              }
+            >
+              <span>
+                <Button
+                  variant="primary"
+                  disabled={!emitter?.configured}
+                  onClick={() => setDialogOpen(true)}
+                >
+                  Emitir notas
+                </Button>
+              </span>
+            </Tooltip>
+          </div>
         </div>
-        <div className={styles.actions}>
-          <Button
-            loading={loading}
-            onClick={() => {
-              refresh().catch(() => undefined);
-              setTxKey(key => key + 1);
-              reloadNotes();
-            }}
-          >
-            Atualizar
-          </Button>
-          <Button
-            variant="primary"
-            disabled={!emitter?.configured}
-            onClick={() => setDialogOpen(true)}
-          >
-            Emitir notas
-          </Button>
+
+        {error && <span className={styles.error}>{error}</span>}
+
+        <div className={styles.cards}>
+          {overview ? (
+            <>
+              {ordered.map(item => (
+                <CompanyCard key={item.company} item={item} />
+              ))}
+              <TotalCard overview={overview} />
+            </>
+          ) : (
+            <span className={styles.muted}>Carregando…</span>
+          )}
         </div>
-      </div>
-
-      {error && <span className={styles.error}>{error}</span>}
-
-      <div className={styles.cards}>
-        {overview ? (
-          <>
-            {ordered.map(item => (
-              <CompanyCard key={item.company} item={item} />
-            ))}
-            <TotalCard overview={overview} />
-          </>
-        ) : (
-          <span className={styles.muted}>Carregando…</span>
-        )}
-      </div>
+      </section>
 
       <NotesSection api={api} reloadKey={notesKey} />
       <TransactionsSection api={api} reloadKey={txKey} />

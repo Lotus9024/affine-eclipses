@@ -1,18 +1,32 @@
 // EclipSes: painel "Contabilidade" (cards de saldo, notas e transações).
+import { cssVar } from '@toeverything/theme';
 import { cssVarV2 } from '@toeverything/theme/v2';
 import { style } from '@vanilla-extract/css';
 
 const border = cssVarV2('layer/insideBorder/border');
 const soft = 'color-mix(in srgb, currentColor 9%, transparent)';
 
+// Mesmo recuo lateral do título e do texto da página, para tudo começar na mesma linha.
 export const root = style({
   display: 'flex',
   flexDirection: 'column',
-  gap: 28,
   width: '100%',
-  padding: '8px 0 32px',
+  boxSizing: 'border-box',
+  padding: `0 ${cssVar('editorSidePadding', '24px')} 40px`,
   color: cssVarV2('text/primary'),
   fontSize: 14,
+});
+
+// Cada bloco (Saldos, Notas fiscais, Transações) separado por uma linha divisória.
+export const section = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 14,
+  padding: '24px 0',
+  borderTop: `1px solid ${border}`,
+  selectors: {
+    '&[data-first="true"]': { paddingTop: 16 },
+  },
 });
 
 export const notice = style({
@@ -31,8 +45,9 @@ export const header = style({
 });
 
 export const sectionTitle = style({
-  fontSize: 16,
+  fontSize: 15,
   fontWeight: 600,
+  lineHeight: '24px',
   margin: 0,
 });
 
@@ -51,7 +66,11 @@ export const actions = style({
 export const cards = style({
   display: 'grid',
   gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-  gap: 12,
+  gap: 1,
+  overflow: 'hidden',
+  borderRadius: 8,
+  border: `1px solid ${border}`,
+  background: border,
   '@media': {
     'screen and (max-width: 1000px)': {
       gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
@@ -65,17 +84,23 @@ export const cards = style({
 export const card = style({
   display: 'flex',
   flexDirection: 'column',
-  gap: 6,
+  gap: 4,
   minWidth: 0,
   padding: '14px 16px',
-  borderRadius: 12,
-  border: `1px solid ${border}`,
   background: cssVarV2('layer/background/primary'),
   selectors: {
     '&[data-total="true"]': {
       background: cssVarV2('layer/background/secondary'),
     },
   },
+});
+
+export const cardCaption = style({
+  fontSize: 11,
+  color: cssVarV2('text/tertiary'),
+  paddingBottom: 8,
+  marginBottom: 4,
+  borderBottom: `1px solid ${soft}`,
 });
 
 export const cardLabel = style({
@@ -113,22 +138,21 @@ export const filters = style({
   flexWrap: 'wrap',
 });
 
-export const select = style({
-  height: 30,
-  padding: '0 8px',
-  borderRadius: 8,
-  border: `1px solid ${border}`,
-  background: cssVarV2('layer/background/primary'),
-  color: cssVarV2('text/primary'),
-  font: 'inherit',
-  fontSize: 13,
-  cursor: 'pointer',
+export const filter = style({
+  minWidth: 150,
+  maxWidth: 220,
+});
+
+export const filterMenu = style({
+  maxHeight: 320,
+  overflowY: 'auto',
 });
 
 export const tableWrap = style({
   width: '100%',
   overflowX: 'auto',
-  borderTop: `1px solid ${soft}`,
+  borderRadius: 8,
+  border: `1px solid ${border}`,
 });
 
 export const table = style({
@@ -142,14 +166,15 @@ export const th = style({
   fontWeight: 500,
   fontSize: 12,
   color: cssVarV2('text/secondary'),
-  padding: '8px 10px',
-  borderBottom: `1px solid ${soft}`,
+  padding: '9px 12px',
+  borderBottom: `1px solid ${border}`,
+  background: cssVarV2('layer/background/secondary'),
   whiteSpace: 'nowrap',
   selectors: { '&[data-num="true"]': { textAlign: 'right' } },
 });
 
 export const td = style({
-  padding: '7px 10px',
+  padding: '8px 12px',
   borderBottom: `1px solid ${soft}`,
   whiteSpace: 'nowrap',
   maxWidth: 320,
@@ -161,6 +186,7 @@ export const td = style({
       textAlign: 'right',
       fontVariantNumeric: 'tabular-nums',
     },
+    'tr:last-child > &': { borderBottom: 'none' },
   },
 });
 

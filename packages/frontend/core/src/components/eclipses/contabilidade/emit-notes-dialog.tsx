@@ -4,6 +4,7 @@ import { Button, Modal } from '@affine/component';
 import { useCallback, useEffect, useState } from 'react';
 
 import * as styles from './accounting-panel.css';
+import { FilterMenu } from './filter-menu';
 import {
   type AccountingApi,
   type Company,
@@ -171,25 +172,21 @@ export const EmitNotesDialog = ({
       contentOptions={{ style: { maxWidth: 'calc(100vw - 32px)' } }}
     >
       <div className={styles.dialog}>
-        <label className={styles.filters}>
+        <div className={styles.filters}>
           <span className={styles.muted}>Mês</span>
-          <select
-            className={styles.select}
+          <FilterMenu
             value={month}
             disabled={!!request && !finished}
-            onChange={event => {
-              setMonth(event.target.value);
+            onChange={value => {
+              setMonth(value);
               setRequest(null);
             }}
-          >
-            {recentMonths(13).map(value => (
-              <option key={value} value={value}>
-                {monthLabel(value)}
-                {value === currentMonth() ? ' (até agora)' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={recentMonths(13).map(value => ({
+              value,
+              label: `${monthLabel(value)}${value === currentMonth() ? ' (até agora)' : ''}`,
+            }))}
+          />
+        </div>
 
         {request ? (
           <>
