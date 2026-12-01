@@ -15,6 +15,8 @@ export type EmployeeRow = {
   startDate?: string;
   workDays?: number[];
   archived?: boolean;
+  /** an AI employee profile (account used by AI agents through the MCP) */
+  ai?: boolean;
 };
 
 export type TimeEntryRow = {
@@ -103,6 +105,7 @@ export function employeeReport(
     employee_id: employee.id,
     name: employee.name,
     brand: employee.brand,
+    ai: employee.ai === true,
     page_id: employee.pageId,
     cycle_start: new Date(start).toISOString(),
     cycle_end: new Date(end).toISOString(),

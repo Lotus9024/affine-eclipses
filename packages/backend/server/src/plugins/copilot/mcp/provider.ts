@@ -11,6 +11,7 @@ import { WorkspaceBlobStorage } from '../../../core/storage';
 import { Models } from '../../../models';
 import { DocumentRetrievalService } from '../retrieval/document';
 import { buildEclipsesTools } from './eclipses-tools';
+import { buildEclipsesAiTools } from './eclipses-tools-ai';
 import { buildEclipsesContentTools } from './eclipses-tools-content';
 import { buildEclipsesPendenciasTools } from './eclipses-tools-pendencias';
 import { WorkspaceMcpData } from './workspace-data';
@@ -496,15 +497,17 @@ export class WorkspaceMcpProvider {
       blobs: this.blobs,
       link: (path: string) => this.url.link(path),
     };
+    const pendencias = {
+      ...content,
+      writer: this.writer,
+      commentChanged: (docId: string) =>
+        publishCommentChanged(this.realtime, workspaceId, docId),
+    };
     tools.push(
       ...buildEclipsesTools(eclipses),
       ...buildEclipsesContentTools(content),
-      ...buildEclipsesPendenciasTools({
-        ...content,
-        writer: this.writer,
-        commentChanged: docId =>
-          publishCommentChanged(this.realtime, workspaceId, docId),
-      })
+      ...buildEclipsesPendenciasTools(pendencias),
+      ...buildEclipsesAiTools(pendencias)
     );
 
     return {

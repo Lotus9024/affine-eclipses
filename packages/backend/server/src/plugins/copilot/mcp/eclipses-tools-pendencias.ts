@@ -26,6 +26,12 @@ import type {
   WorkspaceMcpToolDefinition,
   WorkspaceMcpToolResult,
 } from './provider';
+import {
+  AS_PROFILE_HINT,
+  aiProfiles,
+  type AiEmployeeRow,
+  asProfileSchema,
+} from './eclipses-tools-ai';
 import { tableDelete, tableRows, tableUpsert } from './workspace-data';
 
 export type EclipsesPendenciasContext = EclipsesContentContext & {
@@ -190,7 +196,13 @@ function withResolvedAt(block: Block, cells: Record<string, unknown>) {
   return cells;
 }
 
-type EmployeeRow = { id: string; name?: string; userId?: string };
+type EmployeeRow = {
+  id: string;
+  name?: string;
+  userId?: string;
+  ai?: boolean;
+};
+type Actor = (AiEmployeeRow & { userId: string }) | null;
 type AssignmentRow = {
   id: string;
   docId: string;
@@ -276,6 +288,10 @@ export function buildEclipsesPendenciasTools(
   };
 
   const tableDoc = (table: string) => data.tableDocId(workspaceId, table);
+  const profiles = aiProfiles(ctx);
+  /** The AI employee of `as_profile` (null: act as the token user). */
+  const actorOf = (args: Args): Promise<Actor> =>
+    profiles.resolve(str(args, 'as_profile', false));
 
   const employees = async () =>
     tableRows(
@@ -340,7 +356,7 @@ export function buildEclipsesPendenciasTools(
   define(
     'add_comment',
     'Add Comment',
-    `Adds a comment to a document (the whole page, not anchored to a piece of text), as the user of this MCP token. It shows in the app's comment panel like any other comment. "text" is plain text or simple markdown: one block per line (paragraphs, "- " lists, "1. " lists, "- [ ] " to-dos, "> " quotes, "# " headings) with **bold**, *italic*, \`code\`, ~~strike~~ and [links](https://…). Use reply_comment to answer inside an existing thread. ${FLOW}`,
+    `Adds a comment to a document (the whole page, not anchored to a piece of text), as the user of this MCP token. It shows in the app's comment panel like any other comment. "text" is plain text or simple markdown: one block per line (paragraphs, "- " lists, "1. " lists, "- [ ] " to-dos, "> " quotes, "# " headings) with **bold**, *italic*, \`code\`, ~~strike~~ and [links](https://…). Use reply_comment to answer inside an existing thread. ${AS_PROFILE_HINT} ${FLOW}`,
     {
       doc_id: { type: 'string' },
       text: { type: 'string' },
@@ -349,18 +365,20 @@ export function buildEclipsesPendenciasTools(
         description:
           'Text shown above the comment as what it refers to. Default: the document title.',
       },
+      as_profile: asProfileSchema,
     },
     ['doc_id', 'text'],
     async args => {
       const docId = str(args, 'doc_id')!;
       const body = str(args, 'text')!;
       await can(docId, 'Doc.Comments.Create');
+      const actor = await actorOf(args);
       const quote =
         str(args, 'quote', false) ?? (await pageIndex()).get(docId)?.title;
       const comment = await models.comment.create({
         workspaceId,
         docId,
-        userId,
+        userId: actor?.userId ?? userId,
         content: {
           snapshot: commentSnapshot(body),
           preview: (quote ?? '').slice(0, 300),
@@ -373,6 +391,7 @@ export function buildEclipsesPendenciasTools(
         success: true,
         comment_id: comment.id,
         created_at: comment.createdAt,
+        as_profile: actor?.id ?? null,
       };
     },
     'write'
@@ -381,11 +400,12 @@ export function buildEclipsesPendenciasTools(
   define(
     'reply_comment',
     'Reply to Comment',
-    `Replies inside a comment thread, as the user of this MCP token. "text" accepts the same simple markdown as add_comment. A resolved comment is reopened first unless keep_resolved is true. ${FLOW}`,
+    `Replies inside a comment thread, as the user of this MCP token. "text" accepts the same simple markdown as add_comment. A resolved comment is reopened first unless keep_resolved is true. ${AS_PROFILE_HINT} ${FLOW}`,
     {
       comment_id: { type: 'string' },
       text: { type: 'string' },
       keep_resolved: { type: 'boolean' },
+      as_profile: asProfileSchema,
     },
     ['comment_id', 'text'],
     async args => {
@@ -396,12 +416,13 @@ export function buildEclipsesPendenciasTools(
         throw new Error('Comment not found');
       }
       await can(comment.docId, 'Doc.Comments.Create');
+      const actor = await actorOf(args);
       if (comment.resolved && args.keep_resolved !== true) {
         await models.comment.resolve({ id, resolved: false });
       }
       const reply = await models.comment.createReply({
         commentId: id,
-        userId,
+        userId: actor?.userId ?? userId,
         content: { snapshot: commentSnapshot(body), attachments: [] },
       });
       ctx.commentChanged(comment.docId);
@@ -410,6 +431,7 @@ export function buildEclipsesPendenciasTools(
         reply_id: reply.id,
         doc_id: comment.docId,
         created_at: reply.createdAt,
+        as_profile: actor?.id ?? null,
       };
     },
     'write'
@@ -425,7 +447,7 @@ export function buildEclipsesPendenciasTools(
   const responsibleSchema = {
     type: 'string',
     description:
-      'Who handles it: employee name or employee ID (from the Funcionários table). Writes the assignment the app uses and the "Responsável" text. Empty string clears it.',
+      'Who handles it: employee name or employee ID (from the Funcionários table), or "me" (the as_profile AI employee, or the employee linked to the token user). Writes the assignment the app uses and the "Responsável" text. Empty string clears it.',
   };
 
   /** Sets (or clears) who handles a row: pendencyAssignments + text cell. */
@@ -433,7 +455,8 @@ export function buildEclipsesPendenciasTools(
     docId: string,
     block: Block,
     rowId: string,
-    who: string
+    who: string,
+    actor: Actor
   ) => {
     const id = `${docId}:${rowId}`;
     const columns = readColumns(block);
@@ -449,9 +472,18 @@ export function buildEclipsesPendenciasTools(
       return responsible ? { [responsible.id]: null } : {};
     }
     const list = await employees();
-    const employee =
-      list.find(e => e.id === who) ??
-      list.find(e => normalizeName(e.name ?? '') === normalizeName(who));
+    const me = ['me', 'eu'].includes(normalizeName(who));
+    const employee = me
+      ? actor
+        ? list.find(e => e.id === actor.id)
+        : list.find(e => e.userId === userId)
+      : (list.find(e => e.id === who) ??
+        list.find(e => normalizeName(e.name ?? '') === normalizeName(who)));
+    if (!employee && me) {
+      throw new Error(
+        'No employee is linked to this MCP token user; pass as_profile or a name'
+      );
+    }
     if (!employee) {
       throw new Error(
         `Employee "${who}" not found. Employees: ${list
@@ -472,7 +504,7 @@ export function buildEclipsesPendenciasTools(
           employeeId: employee.id,
           userId: employee.userId ?? null,
           assignedAt: Date.now(),
-          assignedBy: userId,
+          assignedBy: actor?.userId ?? userId,
         }),
       { create: true }
     );
@@ -579,6 +611,7 @@ export function buildEclipsesPendenciasTools(
                   name: employee?.name ?? (responsibleText || null),
                   employee_id: assignment.employeeId ?? null,
                   user_id: assignment.userId ?? employee?.userId ?? null,
+                  ai: employee?.ai === true,
                   assigned_at: assignment.assignedAt
                     ? new Date(assignment.assignedAt).toISOString()
                     : null,
@@ -684,7 +717,7 @@ export function buildEclipsesPendenciasTools(
   define(
     'pendencia_create',
     'Create Pendência',
-    `Creates a pendência: a ticket page (title + markdown body, kept out of the sidebar) and a row in the pendências database whose title links to that page, with the given column values. Status defaults to "Nova". Returns row_id and ticket_doc_id; follow-ups go as comments on the ticket page (add_comment). ${FLOW}`,
+    `Creates a pendência: a ticket page (title + markdown body, kept out of the sidebar) and a row in the pendências database whose title links to that page, with the given column values. Status defaults to "Nova". Returns row_id and ticket_doc_id; follow-ups go as comments on the ticket page (add_comment). ${AS_PROFILE_HINT} ${FLOW}`,
     {
       doc_id: { type: 'string', description: 'ID of the pendências page.' },
       title: { type: 'string', description: 'Short summary (ticket title).' },
@@ -694,6 +727,7 @@ export function buildEclipsesPendenciasTools(
       },
       fields: fieldsSchema,
       responsible: responsibleSchema,
+      as_profile: asProfileSchema,
     },
     ['doc_id', 'title'],
     async args => {
@@ -707,6 +741,7 @@ export function buildEclipsesPendenciasTools(
         ''
       );
       await can(docId, 'Doc.Update');
+      const actor = await actorOf(args);
 
       // validate the fields before creating anything
       const page = await data.load(workspaceId, docId);
@@ -750,7 +785,13 @@ export function buildEclipsesPendenciasTools(
 
       const who = str(args, 'responsible', false);
       if (who) {
-        const cells = await assign(docId, pendencyDatabase(page), rowId, who);
+        const cells = await assign(
+          docId,
+          pendencyDatabase(page),
+          rowId,
+          who,
+          actor
+        );
         if (Object.keys(cells).length) {
           await data.mutate(workspaceId, docId, userId, doc =>
             setCells(pendencyDatabase(doc), rowId, cells)
@@ -766,19 +807,21 @@ export function buildEclipsesPendenciasTools(
   define(
     'pendencia_update',
     'Update Pendência',
-    `Changes column values of a pendência row (for example Status), optionally its title (renames the ticket page when the title links to one) and the responsible. Setting Status to "Resolvida" also fills "Resolvida em" with now, like the app. ${FLOW}`,
+    `Changes column values of a pendência row (for example Status), optionally its title (renames the ticket page when the title links to one) and the responsible. Setting Status to "Resolvida" also fills "Resolvida em" with now, like the app. ${AS_PROFILE_HINT} ${FLOW}`,
     {
       doc_id: { type: 'string', description: 'ID of the pendências page.' },
       row_id: { type: 'string' },
       fields: fieldsSchema,
       title: { type: 'string' },
       responsible: responsibleSchema,
+      as_profile: asProfileSchema,
     },
     ['doc_id', 'row_id'],
     async args => {
       const docId = str(args, 'doc_id')!;
       const rowId = str(args, 'row_id')!;
       await can(docId, 'Doc.Update');
+      const actor = await actorOf(args);
       const page = await data.load(workspaceId, docId);
       if (!page) throw new Error(`Document ${docId} not found`);
       const current = pendencyDatabase(page);
@@ -790,7 +833,7 @@ export function buildEclipsesPendenciasTools(
       if (typeof args.responsible === 'string') {
         cells = {
           ...cells,
-          ...(await assign(docId, current, rowId, args.responsible)),
+          ...(await assign(docId, current, rowId, args.responsible, actor)),
         };
       }
 
