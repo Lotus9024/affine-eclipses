@@ -102,6 +102,7 @@
     "nestjs-cls": "^6.0.0",
     "nodemailer": "^9.0.0",
     "on-headers": "^1.1.0",
+    "pdf-lib": "^1.17.1",
     "piscina": "^5.1.4",
     "prisma": "^6.6.0",
     "react": "^19.2.1",
