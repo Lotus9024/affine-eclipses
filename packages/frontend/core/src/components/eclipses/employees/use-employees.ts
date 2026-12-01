@@ -187,5 +187,6 @@ export const useViewer = () => {
   return {
     userId: account?.id ?? null,
     isManager: !!(isOwner || isAdmin),
+    isOwner: !!isOwner,
   };
 };
