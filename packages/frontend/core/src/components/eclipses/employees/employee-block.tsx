@@ -367,7 +367,9 @@ export const EmployeeBlock = ({
   const [config, setConfig] = useState(false);
   // the shift settings live only on "Funcionários", for managers
   const isAi = !!employee.ai;
-  const canConfig = variant === 'list' && viewer.isManager && !isAi;
+  // AI employees and people marked "Sem ponto": no clock, hours, goal or shift
+  const noClock = isAi || !!employee.noClock;
+  const canConfig = variant === 'list' && viewer.isManager && !noClock;
 
   const current = useMemo(() => openEntry(entries), [entries]);
   const summary = useMemo(
@@ -461,7 +463,7 @@ export const EmployeeBlock = ({
       </div>
 
       <Collapse collapsed={collapsed} className={styles.body}>
-        {isAi ? null : (
+        {noClock ? null : (
           <>
             <div className={styles.cards}>
               <div className={styles.card}>
@@ -530,7 +532,7 @@ export const EmployeeBlock = ({
           isManager={viewer.isManager}
         />
 
-        {isAi ? null : (
+        {noClock ? null : (
           <>
             <div className={styles.divider} />
             <Section employeeId={employeeId} part="shift" title="Expediente">
@@ -589,7 +591,7 @@ export const EmployeeBlock = ({
           onRemoveEntry={remove}
         />
       ) : null}
-      {isAi ? null : (
+      {noClock ? null : (
         <EmployeeEntryDialog
           mode={dialog}
           entry={

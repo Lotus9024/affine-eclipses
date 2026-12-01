@@ -11,6 +11,8 @@ export type EmployeeForm = {
   userId?: string;
   /** an AI employee (no time clock, goal or hours) */
   ai?: boolean;
+  /** a person without time clock, shift, hours or goal */
+  noClock?: boolean;
 };
 
 export const EmployeesRegisterModal = ({
@@ -37,6 +39,7 @@ export const EmployeesRegisterModal = ({
   const [photo, setPhoto] = useState<string | undefined>();
   const [userId, setUserId] = useState<string | undefined>();
   const [ai, setAi] = useState(false);
+  const [noClock, setNoClock] = useState(false);
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState<File | null>(null);
 
@@ -46,6 +49,7 @@ export const EmployeesRegisterModal = ({
     setPhoto(initial?.photo);
     setUserId(initial?.userId);
     setAi(!!initial?.ai);
+    setNoClock(!!initial?.noClock);
     setBusy(false);
     setFile(null);
   }, [open, initial]);
@@ -54,7 +58,9 @@ export const EmployeesRegisterModal = ({
     const trimmed = name.trim();
     if (!trimmed || busy) return;
     setBusy(true);
-    Promise.resolve(onSubmit({ name: trimmed, photo, userId, ai }))
+    Promise.resolve(
+      onSubmit({ name: trimmed, photo, userId, ai, noClock: !ai && noClock })
+    )
       .then(() => {
         // the original image also goes to "Arquivos", only once saved
         if (file && photo) onPhotoFile?.(file);
@@ -64,6 +70,7 @@ export const EmployeesRegisterModal = ({
       .finally(() => setBusy(false));
   }, [
     ai,
+    noClock,
     busy,
     file,
     name,
@@ -116,6 +123,18 @@ export const EmployeesRegisterModal = ({
             Sem ponto, horas nem meta. Mantém a agenda e recebe pendências.
           </span>
         </div>
+        {ai ? null : (
+          <div className={styles.field}>
+            <div className={styles.switchRow}>
+              <span className={styles.label}>Sem ponto</span>
+              <Switch checked={noClock} onChange={setNoClock} />
+            </div>
+            <span className={styles.hint}>
+              Pessoa sem expediente: não bate ponto e não tem horas nem meta.
+              Mantém a agenda e recebe pendências.
+            </span>
+          </div>
+        )}
         <div className={styles.footer}>
           <Button onClick={() => onOpenChange(false)}>Cancelar</Button>
           <Button

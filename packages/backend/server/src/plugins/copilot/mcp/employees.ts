@@ -17,6 +17,8 @@ export type EmployeeRow = {
   archived?: boolean;
   /** an AI employee profile (account used by AI agents through the MCP) */
   ai?: boolean;
+  /** a person without time clock, shift, hours or goal */
+  noClock?: boolean;
 };
 
 export type TimeEntryRow = {
@@ -106,6 +108,7 @@ export function employeeReport(
     name: employee.name,
     brand: employee.brand,
     ai: employee.ai === true,
+    no_clock: employee.noClock === true,
     page_id: employee.pageId,
     cycle_start: new Date(start).toISOString(),
     cycle_end: new Date(end).toISOString(),

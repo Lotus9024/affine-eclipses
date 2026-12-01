@@ -96,6 +96,8 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
     archived: f.boolean().optional(),
     /** an AI employee (no time clock, goal or hours; keeps the agenda) */
     ai: f.boolean().optional(),
+    /** EclipSes: a person without time clock, shift, hours or goal (keeps the agenda) */
+    noClock: f.boolean().optional(),
   },
   // EclipSes: clock-in/clock-out records
   employeeTimeEntries: {

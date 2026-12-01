@@ -115,6 +115,7 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
         listPageId: docId,
         userId: form.userId,
         ai: form.ai || undefined,
+        noClock: form.noClock || undefined,
         cycleStartDay: DEFAULT_CYCLE_START,
         workDays: [...DEFAULT_WORK_DAYS],
       });
@@ -159,6 +160,7 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
         name: form.name,
         photo: form.photo ?? EMPTY,
         ai: !!form.ai,
+        noClock: !!form.noClock,
       });
       if (editing.pageId) {
         if (form.photo !== editing.photo) {
@@ -198,6 +200,7 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
             name: editing.name,
             photo: editing.photo ?? undefined,
             ai: !!editing.ai,
+            noClock: !!editing.noClock,
           }
         : undefined,
     [editing]
