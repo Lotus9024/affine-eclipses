@@ -3,7 +3,7 @@ import test, { type ExecutionContext } from 'ava';
 import { io, type Socket as SocketIOClient } from 'socket.io-client';
 import { Doc, encodeStateAsUpdate } from 'yjs';
 
-import { CANARY_CLIENT_VERSION_MAX_AGE_DAYS } from '../../base';
+import { CANARY_CLIENT_VERSION_MAX_AGE_DAYS, EventBus } from '../../base';
 import {
   DocRole,
   Models,
@@ -985,5 +985,127 @@ test('workspace sync load-doc-timestamps should filter unreadable docs', async t
     t.true(readableDocId in timestamps);
   } finally {
     socket.disconnect();
+  }
+});
+
+test('workspace doc updates should only reach sockets that can read the doc', async t => {
+  const models = app.get(Models);
+  const { user: owner, cookieHeader: ownerCookie } = await login(app);
+  const { user: member, cookieHeader: memberCookie } = await login(app);
+  const workspace = await models.workspace.create(owner.id);
+  const closedDocId = 'closed-brand-doc';
+  const openDocId = 'open-doc';
+
+  await models.workspaceUser.set(
+    workspace.id,
+    member.id,
+    WorkspaceRole.Collaborator,
+    { status: WorkspaceMemberStatus.Accepted }
+  );
+  await models.doc.setDefaultRole(workspace.id, closedDocId, DocRole.None);
+
+  const sender = createClient(url, ownerCookie);
+  const receiver = createClient(url, memberCookie);
+
+  try {
+    await Promise.all([waitForConnect(sender), waitForConnect(receiver)]);
+    for (const socket of [sender, receiver]) {
+      const join = unwrapResponse(
+        t,
+        await emitWithAck<{ clientId: string; success: boolean }>(
+          socket,
+          'space:join',
+          {
+            spaceType: 'workspace',
+            spaceId: workspace.id,
+            clientVersion: '0.26.0',
+          }
+        )
+      );
+      t.true(join.success);
+    }
+
+    const push = async (docId: string) =>
+      unwrapResponse(
+        t,
+        await emitWithAck<{ accepted: true; timestamp?: number }>(
+          sender,
+          'space:push-doc-update',
+          {
+            spaceType: 'workspace',
+            spaceId: workspace.id,
+            docId,
+            update: createYjsUpdateBase64(),
+          }
+        )
+      );
+
+    // closed doc: the member must not receive it
+    const noClosed = expectNoEvent(
+      receiver,
+      'space:broadcast-doc-updates',
+      500
+    );
+    await push(closedDocId);
+    await noClosed;
+
+    // open doc: still broadcast
+    const openUpdate = waitForEvent<{ docId: string }>(
+      receiver,
+      'space:broadcast-doc-updates'
+    );
+    await push(openDocId);
+    t.is((await openUpdate).docId, openDocId);
+
+    // after a grant the member receives the closed doc too
+    await models.docUser.set(
+      workspace.id,
+      closedDocId,
+      member.id,
+      DocRole.Reader
+    );
+    app.get(EventBus).emit('doc.grants.changed', {
+      workspaceId: workspace.id,
+      docId: closedDocId,
+    });
+    const closedUpdate = waitForEvent<{ docId: string }>(
+      receiver,
+      'space:broadcast-doc-updates'
+    );
+    await push(closedDocId);
+    t.is((await closedUpdate).docId, closedDocId);
+
+    // awareness of the closed doc needs read access too
+    const { cookieHeader: otherCookie, user: other } = await login(app);
+    await models.workspaceUser.set(
+      workspace.id,
+      other.id,
+      WorkspaceRole.Collaborator,
+      { status: WorkspaceMemberStatus.Accepted }
+    );
+    const outsider = createClient(url, otherCookie);
+    try {
+      await waitForConnect(outsider);
+      unwrapResponse(
+        t,
+        await emitWithAck(outsider, 'space:join', {
+          spaceType: 'workspace',
+          spaceId: workspace.id,
+          clientVersion: '0.26.0',
+        })
+      );
+      const res = await emitWithAck(outsider, 'space:join-awareness', {
+        spaceType: 'workspace',
+        spaceId: workspace.id,
+        docId: closedDocId,
+        clientVersion: '0.26.0',
+      });
+      t.truthy(getErrorResponse(t, res));
+    } finally {
+      outsider.disconnect();
+    }
+  } finally {
+    sender.disconnect();
+    receiver.disconnect();
   }
 });

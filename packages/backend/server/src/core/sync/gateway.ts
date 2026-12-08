@@ -46,6 +46,11 @@ import {
   WorkspaceAction,
 } from '../permission';
 import { DocID } from '../utils/doc';
+import {
+  DocReadCache,
+  isWorkspaceSharedDoc,
+  KeyedSerialQueue,
+} from './doc-readers';
 
 const SubscribeMessage = (event: string) =>
   applyDecorators(
@@ -223,6 +228,9 @@ export class SpaceSyncGateway
   private activeUsersFlushTimer?: NodeJS.Timeout;
   private activeUsersFlushInFlight = false;
   private activeUsersFlushQueued = false;
+  // EclipSes: who may receive the updates of a doc (see doc-readers.ts)
+  private readonly docReaders = new DocReadCache();
+  private readonly broadcastQueue = new KeyedSerialQueue();
 
   constructor(
     private readonly ac: PermissionAccess,
@@ -553,7 +561,14 @@ export class SpaceSyncGateway
         timestamp,
         editor: editor ?? '',
       };
-      this.server.to(room025).emit('space:broadcast-doc-update', payload);
+      this.emitToDocReaders(
+        spaceType as SpaceType,
+        spaceId,
+        docId,
+        room025,
+        'space:broadcast-doc-update',
+        payload
+      );
     }
 
     const room026 = `${spaceType}:${Room(spaceId, 'sync-026')}`;
@@ -565,12 +580,91 @@ export class SpaceSyncGateway
       timestamp,
       editor
     );
-    this.server.to(room026).emit('space:broadcast-doc-updates', payload);
+    this.emitToDocReaders(
+      spaceType as SpaceType,
+      spaceId,
+      docId,
+      room026,
+      'space:broadcast-doc-updates',
+      payload
+    );
     metrics.socketio
       .counter('doc_updates_broadcast')
       .add(payload.updates.length, {
         mode: payload.compressed ? 'compressed' : 'batch',
       });
+  }
+
+  @OnEvent('doc.grants.changed')
+  onDocGrantsChanged({ workspaceId }: Events['doc.grants.changed']) {
+    this.docReaders.clearWorkspace(workspaceId);
+  }
+
+  private guidOf(docId: string, spaceId: string) {
+    try {
+      return new DocID(docId, spaceId).guid;
+    } catch {
+      return docId;
+    }
+  }
+
+  private canReceiveDoc(userId: string, spaceId: string, docId: string) {
+    const guid = this.guidOf(docId, spaceId);
+    if (guid.startsWith('userdata$')) {
+      return Promise.resolve(
+        authorizeUserdataDocSubject(userId, spaceId, guid)
+      );
+    }
+    return this.docReaders.get(spaceId, guid, userId, async () => {
+      const readable = await this.ac
+        .user(userId)
+        .workspace(spaceId)
+        .docs([{ docId: guid }], 'Doc.Read');
+      return readable.length > 0;
+    });
+  }
+
+  /**
+   * EclipSes: sends a doc update only to the sockets whose user may read the
+   * doc. The root doc and the data tables still go to the whole room.
+   */
+  private emitToDocReaders(
+    spaceType: SpaceType,
+    spaceId: string,
+    docId: string,
+    room: string,
+    event: 'space:broadcast-doc-update' | 'space:broadcast-doc-updates',
+    payload: BroadcastDocUpdateMessage | BroadcastDocUpdatesMessage,
+    exceptSocketId?: string
+  ) {
+    if (
+      spaceType !== SpaceType.Workspace ||
+      isWorkspaceSharedDoc(spaceId, this.guidOf(docId, spaceId))
+    ) {
+      const target = exceptSocketId
+        ? this.server.to(room).except(exceptSocketId)
+        : this.server.to(room);
+      target.emit(event, payload);
+      return;
+    }
+
+    this.broadcastQueue
+      .run(`${spaceId}:${docId}`, async () => {
+        const sockets = await this.server.in(room).fetchSockets();
+        for (const socket of sockets) {
+          if (socket.id === exceptSocketId) continue;
+          const userId = this.resolvePresenceUserId(socket);
+          if (!userId) continue;
+          if (await this.canReceiveDoc(userId, spaceId, docId)) {
+            socket.emit(event, payload);
+          }
+        }
+      })
+      .catch(error =>
+        this.logger.warn(
+          `Failed to broadcast doc update of ${docId}: ${this.formatError(error)}`
+        )
+      );
   }
 
   selectAdapter(client: Socket, spaceType: SpaceType): SyncSocketAdapter {
@@ -737,25 +831,37 @@ export class SpaceSyncGateway
       timestamp,
       user.id
     );
-    client
-      .to(adapter.room(spaceId, 'sync-026'))
-      .emit('space:broadcast-doc-updates', payload);
+    this.emitToDocReaders(
+      spaceType,
+      spaceId,
+      docId,
+      adapter.room(spaceId, 'sync-026'),
+      'space:broadcast-doc-updates',
+      payload,
+      client.id
+    );
     metrics.socketio
       .counter('doc_updates_broadcast')
       .add(payload.updates.length, {
         mode: payload.compressed ? 'compressed' : 'batch',
       });
 
-    client
-      .to(adapter.room(spaceId, 'sync-025'))
-      .emit('space:broadcast-doc-update', {
+    this.emitToDocReaders(
+      spaceType,
+      spaceId,
+      docId,
+      adapter.room(spaceId, 'sync-025'),
+      'space:broadcast-doc-update',
+      {
         spaceType,
         spaceId,
         docId,
         update,
         timestamp,
         editor: user.id,
-      } satisfies BroadcastDocUpdateMessage);
+      } satisfies BroadcastDocUpdateMessage,
+      client.id
+    );
 
     return {
       data: {
@@ -812,6 +918,19 @@ export class SpaceSyncGateway
     if (!isSupportedWsClientVersion(clientVersion)) {
       this.rejectJoin(client);
       return { data: { clientId: client.id, success: false } };
+    }
+
+    // EclipSes: only readers of the doc see who is in it
+    if (spaceType === SpaceType.Workspace && docId !== spaceId) {
+      const id = new DocID(docId, spaceId);
+      this.assertUserdataSubject(spaceType, user.id, spaceId, id.guid);
+      await this.assertDocActionAllowed(
+        spaceType,
+        user.id,
+        spaceId,
+        id.guid,
+        'Doc.Read'
+      );
     }
 
     await this.selectAdapter(client, spaceType).join(
