@@ -14,6 +14,7 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
+import { PrismaClient } from '@prisma/client';
 import type { Request } from 'express';
 import { ClsInterceptor } from 'nestjs-cls';
 import semver from 'semver';
@@ -46,6 +47,7 @@ import {
   WorkspaceAction,
 } from '../permission';
 import { DocID } from '../utils/doc';
+import { findAccessChangesSince, findDocTimestamps } from './access-changes';
 
 const SubscribeMessage = (event: string) =>
   applyDecorators(
@@ -229,7 +231,8 @@ export class SpaceSyncGateway
     private readonly workspace: PgWorkspaceDocStorageAdapter,
     private readonly userspace: PgUserspaceDocStorageAdapter,
     private readonly docReader: DocReader,
-    private readonly models: Models
+    private readonly models: Models,
+    private readonly db: PrismaClient
   ) {}
 
   onModuleInit() {
@@ -774,11 +777,33 @@ export class SpaceSyncGateway
   ): Promise<EventResponse<Record<string, number>>> {
     const adapter = this.selectAdapter(client, spaceType);
 
-    const stats = await adapter.getTimestamps(spaceId, timestamp);
+    let stats = await adapter.getTimestamps(spaceId, timestamp);
     if (!stats || spaceType === SpaceType.Userspace) {
       return {
         data: stats ?? {},
       };
+    }
+
+    // EclipSes: a doc opened to this user after its last change keeps its old
+    // clock, so the incremental list above would leave it out forever and the
+    // client would never pull it (the page opens empty, as "Untitled"). List
+    // those docs again with their current clock.
+    if (timestamp) {
+      const changes = await findAccessChangesSince(
+        this.db,
+        spaceId,
+        user.id,
+        timestamp
+      );
+      if (changes.all) {
+        stats = (await adapter.getTimestamps(spaceId)) ?? stats;
+      } else {
+        const missing = changes.docIds.filter(docId => !(docId in stats!));
+        Object.assign(
+          stats,
+          await findDocTimestamps(this.db, spaceId, missing)
+        );
+      }
     }
 
     const readableDocs = await this.ac

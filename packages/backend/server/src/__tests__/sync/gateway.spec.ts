@@ -987,3 +987,88 @@ test('workspace sync load-doc-timestamps should filter unreadable docs', async t
     socket.disconnect();
   }
 });
+
+test('workspace sync load-doc-timestamps should list docs opened to the user after their last change', async t => {
+  const db = app.get(PrismaClient);
+  const models = app.get(Models);
+  const { user: owner } = await login(app);
+  const { user: collaborator, cookieHeader } = await login(app);
+  const workspace = await models.workspace.create(owner.id);
+  const closedDocId = 'closed-then-granted-doc';
+  const otherDocId = 'unrelated-old-doc';
+  const docTime = new Date('2026-01-01T00:00:00.000Z');
+
+  await models.workspaceUser.set(
+    workspace.id,
+    collaborator.id,
+    WorkspaceRole.Collaborator,
+    {
+      status: WorkspaceMemberStatus.Accepted,
+    }
+  );
+  await models.doc.setDefaultRole(workspace.id, closedDocId, DocRole.None);
+  await createSnapshot(db, {
+    workspaceId: workspace.id,
+    docId: closedDocId,
+    userId: owner.id,
+    updatedAt: docTime,
+  });
+  await createSnapshot(db, {
+    workspaceId: workspace.id,
+    docId: otherDocId,
+    userId: owner.id,
+    updatedAt: docTime,
+  });
+
+  const socket = createClient(url, cookieHeader);
+
+  try {
+    await waitForConnect(socket);
+    const join = unwrapResponse(
+      t,
+      await emitWithAck<{ clientId: string; success: boolean }>(
+        socket,
+        'space:join',
+        {
+          spaceType: 'workspace',
+          spaceId: workspace.id,
+          clientVersion: '0.26.0',
+        }
+      )
+    );
+    t.true(join.success);
+
+    const loadSince = async (timestamp: number) =>
+      unwrapResponse(
+        t,
+        await emitWithAck<Record<string, number>>(
+          socket,
+          'space:load-doc-timestamps',
+          {
+            spaceType: 'workspace',
+            spaceId: workspace.id,
+            timestamp,
+          }
+        )
+      );
+
+    // the client already knows a newer clock than the doc's last change
+    const known = Date.now() + 1000;
+    t.deepEqual(await loadSince(known), {});
+
+    // the doc is opened to the user later, without any change to the doc
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    await models.docUser.set(
+      workspace.id,
+      closedDocId,
+      collaborator.id,
+      DocRole.Editor
+    );
+
+    const timestamps = await loadSince(known);
+    t.is(timestamps[closedDocId], docTime.getTime());
+    t.false(otherDocId in timestamps);
+  } finally {
+    socket.disconnect();
+  }
+});
