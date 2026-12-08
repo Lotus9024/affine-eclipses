@@ -3,14 +3,14 @@ import { nanoid } from 'nanoid';
 
 import { EventBus } from '../../base';
 import {
-  addDocToRootDoc,
   createDocWithMarkdown,
   updateDocProperties,
   updateDocTitle,
   updateDocWithMarkdown,
-  updateRootDocMetaTitle,
 } from '../../native';
 import { PgWorkspaceDocStorageAdapter } from './adapters/workspace';
+// EclipSes: the page list is written with Yjs (see root-meta.ts)
+import { addDocToRootDocMeta, setRootDocMetaTitle } from './root-meta';
 
 export interface CreateDocResult {
   docId: string;
@@ -84,7 +84,7 @@ export class DocWriter {
     const binary = createDocWithMarkdown(title, markdown, docId);
 
     // Prepare root doc update to register the new document
-    const rootDocUpdate = addDocToRootDoc(rootDocBin, docId, title);
+    const rootDocUpdate = addDocToRootDocMeta(rootDocBin, docId, title);
 
     // Push both updates together - root doc first, then the new doc
     const rootTimestamp = await this.storage.pushDocUpdates(
@@ -246,11 +246,7 @@ export class DocWriter {
         );
 
     const titleUpdate = updateDocTitle(existingBinary, meta.title, docId);
-    const rootMetaUpdate = updateRootDocMetaTitle(
-      rootDocBin,
-      docId,
-      meta.title
-    );
+    const rootMetaUpdate = setRootDocMetaTitle(rootDocBin, docId, meta.title);
 
     const rootTimestamp = await this.storage.pushDocUpdates(
       workspaceId,
