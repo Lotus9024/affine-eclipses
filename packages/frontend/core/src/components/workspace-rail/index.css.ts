@@ -1,5 +1,10 @@
 import { cssVar } from '@toeverything/theme';
-import { style } from '@vanilla-extract/css';
+import { keyframes, style } from '@vanilla-extract/css';
+
+const pulse = keyframes({
+  '0%, 100%': { opacity: 1 },
+  '50%': { opacity: 0.45 },
+});
 
 export const rail = style({
   width: 56,
@@ -44,6 +49,10 @@ export const item = style({
     },
     '&[data-active="true"]': {
       boxShadow: `0 0 0 2px ${cssVar('primaryColor')}`,
+    },
+    '&[data-pending="true"]': {
+      boxShadow: `0 0 0 2px ${cssVar('primaryColor')}`,
+      animation: `${pulse} 0.9s ease-in-out infinite`,
     },
   },
 });

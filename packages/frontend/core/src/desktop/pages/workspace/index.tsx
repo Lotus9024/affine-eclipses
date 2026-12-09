@@ -35,6 +35,12 @@ import { map } from 'rxjs';
 import * as _Y from 'yjs';
 
 import { AffineErrorBoundary } from '../../../components/affine/affine-error-boundary';
+import {
+  isWorkspaceWarm,
+  markWorkspaceReady,
+  setCurrentWarmWorkspace,
+  warmWorkspace,
+} from '../../../components/workspace-rail/warm-workspaces';
 import { WorkbenchRoot } from '../../../modules/workbench';
 import { AppContainer } from '../../components/app-container';
 import { PageNotFound } from '../404';
@@ -245,12 +251,12 @@ const WorkspacePage = ({ meta }: { meta: WorkspaceMetadata }) => {
 
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
 
+  // EclipSes: workspaces stay open in a small cache, so switching back to one
+  // (or to one already loaded from the rail) shows it at once.
   useLayoutEffect(() => {
-    const ref = workspacesService.open({ metadata: meta });
-    setWorkspace(ref.workspace);
-    return () => {
-      ref.dispose();
-    };
+    setWorkspace(warmWorkspace(workspacesService, meta));
+    setCurrentWarmWorkspace(meta.id);
+    return () => setCurrentWarmWorkspace(null);
   }, [meta, workspacesService]);
 
   const rootDocReady$ = useMemo(
@@ -265,7 +271,12 @@ const WorkspacePage = ({ meta }: { meta: WorkspaceMetadata }) => {
         : null,
     [workspace]
   );
-  const isRootDocReady = useLiveData(rootDocReady$) ?? false;
+  const rootDocReady = useLiveData(rootDocReady$) ?? false;
+  const isRootDocReady =
+    rootDocReady || (workspace ? isWorkspaceWarm(workspace.id) : false);
+  useEffect(() => {
+    if (workspace && rootDocReady) markWorkspaceReady(workspace.id);
+  }, [rootDocReady, workspace]);
 
   useEffect(() => {
     if (workspace) {
