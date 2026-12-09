@@ -194,3 +194,46 @@ export function timeOnDay(base: Date, hhmm: string) {
     m || 0
   ).getTime();
 }
+
+const MONTHS = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+];
+
+/**
+ * Reference moment of the cycle `offset` cycles away from the current one
+ * (0 = now; -1 = the last instant of the previous cycle, so its goal counts
+ * every work day).
+ */
+export function cycleRef(now: Date, startDay: number, offset: number) {
+  if (offset === 0) return now;
+  const { start } = cycleRange(now, startDay);
+  const end = new Date(
+    start.getFullYear(),
+    start.getMonth() + offset + 1,
+    start.getDate()
+  );
+  return new Date(end.getTime() - 1);
+}
+
+/** "Novembro/Dezembro" (or "Dezembro" when the cycle fits in one month) */
+export function cycleMonthsText(start: Date, end: Date) {
+  const last = new Date(end.getTime() - DAY);
+  const a = MONTHS[start.getMonth()];
+  const b = MONTHS[last.getMonth()];
+  return a === b ? a : `${a}/${b}`;
+}
+
+/** The day `offset` days away from `now` (00:00, DST-safe) */
+export const shiftDay = (now: Date, offset: number) =>
+  new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);

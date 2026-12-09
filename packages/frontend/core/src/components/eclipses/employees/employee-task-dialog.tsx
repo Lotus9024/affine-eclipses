@@ -18,6 +18,7 @@ export const EmployeeTaskDialog = ({
   open,
   task,
   canRepeat,
+  day,
   onClose,
   onSave,
 }: {
@@ -26,6 +27,8 @@ export const EmployeeTaskDialog = ({
   task?: EmployeeAgendaTask | null;
   /** may make it repeat on weekdays (managers) */
   canRepeat: boolean;
+  /** "YYYY-MM-DD" of the day a new one-off task goes to (default: today) */
+  day?: string;
   onClose: () => void;
   onSave: (draft: TaskDraft) => void;
 }) => {
@@ -62,7 +65,7 @@ export const EmployeeTaskDialog = ({
             date:
               task?.kind === 'once' && task.date
                 ? task.date
-                : dayKey(new Date()),
+                : (day ?? dayKey(new Date())),
           }),
     });
   };
@@ -107,7 +110,11 @@ export const EmployeeTaskDialog = ({
             {repeat ? (
               <WeekdayChips value={weekdays} onChange={setWeekdays} />
             ) : (
-              <span className={styles.hint}>Só hoje.</span>
+              <span className={styles.hint}>
+                {!day || day === dayKey(new Date())
+                  ? 'Só hoje.'
+                  : `Só em ${day.split('-').reverse().slice(0, 2).join('/')}.`}
+              </span>
             )}
           </div>
         ) : null}

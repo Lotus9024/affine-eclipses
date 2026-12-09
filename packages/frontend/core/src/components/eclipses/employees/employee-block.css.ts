@@ -11,6 +11,7 @@ const narrow = 'eclipses-employee (width <= 640px)';
 const touch = '(pointer: coarse)';
 const soft = 'color-mix(in srgb, currentColor 6%, transparent)';
 const line = cssVarV2('layer/insideBorder/border');
+const separator = 'color-mix(in srgb, currentColor 30%, transparent)';
 const secondary = cssVarV2('text/secondary');
 const tertiary = cssVarV2('text/tertiary');
 
@@ -55,7 +56,10 @@ globalStyle(`${root} button`, {
 
 export const toolbar = style({
   display: 'flex',
+  alignItems: 'center',
   justifyContent: 'flex-end',
+  flexWrap: 'wrap',
+  gap: 8,
   minHeight: 28,
 });
 
@@ -70,9 +74,22 @@ export const block = style({
   display: 'flex',
   flexDirection: 'column',
   minWidth: 0,
-  // no frame around each employee: just room between them
+  // no frame around each employee: a clear line and room between them
+  // (stronger than the dividers inside a block, so each person reads apart)
   selectors: {
     '&[data-framed="true"]': { padding: '8px 0 20px' },
+    '&[data-framed="true"] + &[data-framed="true"]': {
+      marginTop: 6,
+      paddingTop: 30,
+      borderTop: `2px solid ${separator}`,
+    },
+  },
+  '@container': {
+    [narrow]: {
+      selectors: {
+        '&[data-framed="true"] + &[data-framed="true"]': { paddingTop: 22 },
+      },
+    },
   },
 });
 
@@ -132,8 +149,39 @@ export const name = style({
 });
 
 export const date = style({
+  display: 'flex',
+  alignItems: 'baseline',
+  flexWrap: 'wrap',
+  columnGap: 10,
   fontSize: 16,
   color: secondary,
+});
+
+export const backToday = style({
+  padding: 0,
+  border: 'none',
+  background: 'none',
+  font: 'inherit',
+  fontSize: 13,
+  fontWeight: 500,
+  color: cssVarV2('text/link'),
+  cursor: 'pointer',
+});
+
+// ---- "‹ Ciclo Novembro/Dezembro ›" on "Funcionários"
+export const cycleNav = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 4,
+  minWidth: 0,
+  marginRight: 'auto',
+});
+
+export const cycleLabel = style({
+  fontSize: 15,
+  fontWeight: 600,
+  fontVariantNumeric: 'tabular-nums',
+  whiteSpace: 'nowrap',
 });
 
 export const headActions = style({
