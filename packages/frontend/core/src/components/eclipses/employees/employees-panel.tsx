@@ -2,6 +2,7 @@
 // show one block per employee (clock, hours, agenda, shift).
 import {
   Button,
+  IconButton,
   IconType,
   MenuItem,
   MenuSeparator,
@@ -14,6 +15,8 @@ import { DocsService } from '@affine/core/modules/doc';
 import { ExplorerIconService } from '@affine/core/modules/explorer-icon/services/explorer-icon';
 import { WorkbenchService } from '@affine/core/modules/workbench';
 import {
+  ArrowLeftSmallIcon,
+  ArrowRightSmallIcon,
   DeleteIcon,
   EditIcon,
   OpenInNewIcon,
@@ -33,7 +36,14 @@ import {
   EmployeesRegisterModal,
 } from './employees-register-modal';
 import { EMPTY } from './employees-shared';
-import { DEFAULT_CYCLE_START, DEFAULT_WORK_DAYS } from './model';
+import {
+  cycleMonthsText,
+  cycleRange,
+  cycleRef,
+  DEFAULT_CYCLE_START,
+  DEFAULT_WORK_DAYS,
+} from './model';
+import { useNow } from './employee-block';
 import { useEmployees, useSetPageKind, useViewer } from './use-employees';
 
 /** Sidebar placement of a page: its link node and the brand (top folder) */
@@ -71,6 +81,9 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
 
   const [registering, setRegistering] = useState(false);
   const [editing, setEditing] = useState<Employee | null>(null);
+  // cycle shown in every block (hours, goal, Expediente): current or a past one
+  const [cycleOffset, setCycleOffset] = useState(0);
+  const now = useNow();
 
   const brand = useMemo(
     () => sidebarPlace(docId).brand,
@@ -84,6 +97,15 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
     if (own.length) return own;
     return brand ? employees.filter(e => e.brand === brand) : [];
   }, [brand, docId, employees]);
+
+  const cycleText = useMemo(() => {
+    const startDay = list[0]?.cycleStartDay ?? DEFAULT_CYCLE_START;
+    const { start, end } = cycleRange(
+      cycleRef(now, startDay, cycleOffset),
+      startDay
+    );
+    return cycleMonthsText(start, end);
+  }, [cycleOffset, list, now]);
 
   const keepPhoto = useCallback(
     (file: File) => {
@@ -212,13 +234,38 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
   return (
     <div className={styles.container}>
       <div className={styles.root} data-eclipses-employees-panel>
-        {isManager ? (
-          <div className={styles.toolbar}>
+        <div className={styles.toolbar}>
+          {list.length ? (
+            <div className={styles.cycleNav}>
+              <IconButton
+                size="24"
+                icon={<ArrowLeftSmallIcon />}
+                onClick={() => setCycleOffset(o => o - 1)}
+                aria-label="Ciclo anterior"
+              />
+              <Button
+                variant="plain"
+                className={styles.cycleLabel}
+                onClick={() => setCycleOffset(0)}
+                tooltip={cycleOffset ? 'Voltar para o ciclo atual' : undefined}
+              >
+                Ciclo {cycleText}
+              </Button>
+              <IconButton
+                size="24"
+                icon={<ArrowRightSmallIcon />}
+                disabled={cycleOffset >= 0}
+                onClick={() => setCycleOffset(o => Math.min(0, o + 1))}
+                aria-label="Próximo ciclo"
+              />
+            </div>
+          ) : null}
+          {isManager ? (
             <Button prefix={<PlusIcon />} onClick={() => setRegistering(true)}>
               Cadastrar funcionário
             </Button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
 
         {list.length ? (
           list.map((employee, index) => (
@@ -227,6 +274,7 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
               employee={employee}
               variant="list"
               defaultCollapsed={list.length > 2 && index > 0}
+              cycleOffset={cycleOffset}
               menu={
                 isManager ? (
                   <>

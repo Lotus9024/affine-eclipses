@@ -16,6 +16,8 @@ import type {
   EmployeeTimeEntry,
 } from '@affine/core/modules/db';
 import {
+  ArrowLeftSmallIcon,
+  ArrowRightSmallIcon,
   DeleteIcon,
   EditIcon,
   MoreHorizontalIcon,
@@ -42,14 +44,17 @@ import { EmployeeTaskDialog, type TaskDraft } from './employee-task-dialog';
 import { AiBadge, EmployeePhoto } from './employees-shared';
 import {
   checkId,
+  cycleRef,
   cycleSummary,
   dayKey,
+  DEFAULT_CYCLE_START,
   DEFAULT_WORK_DAYS,
   entryMinutes,
   formatDate,
   formatMinutes,
   formatTime,
   openEntry,
+  shiftDay,
   tasksForDay,
   WEEKDAY_SHORT,
   workDaysOf,
@@ -243,11 +248,14 @@ const TaskRow = ({
 const AgendaSection = ({
   employeeId,
   now,
+  isToday = true,
   canAct,
   isManager,
 }: {
   employeeId: string;
+  /** the day shown (today, or a past day picked on the employee's page) */
   now: Date;
+  isToday?: boolean;
   canAct: boolean;
   isManager: boolean;
 }) => {
@@ -315,7 +323,11 @@ const AgendaSection = ({
       ) : null}
       <div className={styles.sectionFoot}>
         <span className={styles.empty}>
-          {list.length ? '' : 'Nenhuma tarefa hoje.'}
+          {list.length
+            ? ''
+            : isToday
+              ? 'Nenhuma tarefa hoje.'
+              : 'Nenhuma tarefa neste dia.'}
         </span>
         {canAct ? (
           <Button
@@ -330,6 +342,7 @@ const AgendaSection = ({
         open={!!dialog}
         task={dialog?.task}
         canRepeat={isManager}
+        day={key}
         onClose={() => setDialog(null)}
         onSave={save}
       />
@@ -342,12 +355,15 @@ export const EmployeeBlock = ({
   employee,
   variant,
   defaultCollapsed = false,
+  cycleOffset = 0,
   menu,
 }: {
   employee: Employee;
   /** 'list' = on "Funcionários" (photo + name); 'page' = on its own page */
   variant: 'list' | 'page';
   defaultCollapsed?: boolean;
+  /** cycle picked on "Funcionários" (0 = current, -1 = previous…) */
+  cycleOffset?: number;
   /** items of the header's "⋯" menu */
   menu?: ReactNode;
 }) => {
@@ -371,10 +387,27 @@ export const EmployeeBlock = ({
   const noClock = isAi || !!employee.noClock;
   const canConfig = variant === 'list' && viewer.isManager && !noClock;
 
+  // day shown on the employee's own page: today, or a past day to check off
+  // the agenda later (a shift that ends at 1h is often marked the next day)
+  const [dayOffset, setDayOffset] = useState(0);
+  const day = useMemo(
+    () => (dayOffset ? shiftDay(now, dayOffset) : now),
+    [now, dayOffset]
+  );
+
   const current = useMemo(() => openEntry(entries), [entries]);
   const summary = useMemo(
-    () => cycleSummary(employee, entries, now),
-    [employee, entries, now]
+    () =>
+      cycleSummary(
+        employee,
+        entries,
+        cycleRef(
+          now,
+          employee.cycleStartDay ?? DEFAULT_CYCLE_START,
+          cycleOffset
+        )
+      ),
+    [cycleOffset, employee, entries, now]
   );
   const isSelf = !!employee.userId && employee.userId === viewer.userId;
   const canAct = isSelf || viewer.isManager;
@@ -434,15 +467,53 @@ export const EmployeeBlock = ({
             className={styles.photo}
           />
         ) : null}
-        <div className={styles.headText}>
-          <span className={styles.nameLine}>
-            <span className={styles.name}>
-              {variant === 'list' ? employee.name : 'Hoje'}
+        {variant === 'list' ? (
+          <div className={styles.headText}>
+            <span className={styles.nameLine}>
+              <span className={styles.name}>{employee.name}</span>
+              {isAi ? <AiBadge large /> : null}
             </span>
-            {isAi ? <AiBadge large /> : null}
-          </span>
-          <span className={styles.date}>{today}</span>
-        </div>
+            <span className={styles.date}>{today}</span>
+          </div>
+        ) : (
+          <div className={styles.headText}>
+            <span
+              className={styles.nameLine}
+              onClick={e => e.stopPropagation()}
+            >
+              <IconButton
+                size="24"
+                icon={<ArrowLeftSmallIcon />}
+                onClick={() => setDayOffset(o => o - 1)}
+                aria-label="Dia anterior"
+              />
+              <span className={styles.name}>Dia {day.getDate()}</span>
+              <IconButton
+                size="24"
+                icon={<ArrowRightSmallIcon />}
+                disabled={dayOffset >= 0}
+                onClick={() => setDayOffset(o => Math.min(0, o + 1))}
+                aria-label="Próximo dia"
+              />
+              {isAi ? <AiBadge large /> : null}
+            </span>
+            <span className={styles.date}>
+              {dayOffset === 0 ? `Hoje, ${today}` : todayText(day)}
+              {dayOffset ? (
+                <button
+                  type="button"
+                  className={styles.backToday}
+                  onClick={e => {
+                    e.stopPropagation();
+                    setDayOffset(0);
+                  }}
+                >
+                  Voltar para hoje
+                </button>
+              ) : null}
+            </span>
+          </div>
+        )}
         <div className={styles.headActions} onClick={e => e.stopPropagation()}>
           {menu ? (
             <Menu items={menu}>
@@ -528,7 +599,8 @@ export const EmployeeBlock = ({
         {employee.noAgenda ? null : (
           <AgendaSection
             employeeId={employeeId}
-            now={now}
+            now={day}
+            isToday={dayOffset === 0}
             canAct={canAct}
             isManager={viewer.isManager}
           />
@@ -545,9 +617,15 @@ export const EmployeeBlock = ({
                       Ciclo {formatDate(summary.start)} – {formatDate(lastDay)}
                     </span>
                     {' · '}
-                    {left === 1
-                      ? '1 dia de expediente restante'
-                      : `${left} dias de expediente restantes`}
+                    {cycleOffset < 0
+                      ? `ciclo encerrado · ${summary.daysWorked} ${
+                          summary.daysWorked === 1
+                            ? 'dia trabalhado'
+                            : 'dias trabalhados'
+                        }`
+                      : left === 1
+                        ? '1 dia de expediente restante'
+                        : `${left} dias de expediente restantes`}
                   </span>
                   <span>
                     {shift ? (

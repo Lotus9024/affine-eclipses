@@ -17,7 +17,7 @@ const KINDS: { kind: string | null; label: string; ownerOnly?: boolean }[] = [
 ];
 
 /** Kinds that use the whole width of the page. */
-const FULL_WIDTH_KINDS = new Set(['pendencias', 'contabilidade']);
+const FULL_WIDTH_KINDS = new Set(['employees', 'pendencias', 'contabilidade']);
 
 export const PageKindMenu = ({ docId }: { docId: string }) => {
   const { isManager, isOwner } = useViewer();
@@ -36,7 +36,7 @@ export const PageKindMenu = ({ docId }: { docId: string }) => {
           prefixIcon={(kind ?? null) === item.kind ? <DoneIcon /> : <span />}
           onSelect={() => {
             setPageKind(docId, item.kind);
-            // the board and the accounting panel use the whole screen
+            // Funcionários, the board and the accounting panel use the whole screen
             if (item.kind && FULL_WIDTH_KINDS.has(item.kind)) {
               dbService.db.docProperties.update(docId, {
                 pageWidth: 'fullWidth',

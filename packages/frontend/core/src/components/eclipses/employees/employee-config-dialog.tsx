@@ -31,7 +31,7 @@ import {
   WeekdayChips,
 } from './employees-shared';
 import {
-  cycleRange,
+  cycleRef,
   cycleSummary,
   DEFAULT_CYCLE_START,
   entryMinutes,
@@ -147,16 +147,10 @@ const Records = ({
 
   // the reference moment of the selected cycle: now, or the last instant of a
   // past cycle (so its goal counts every work day)
-  const ref = useMemo(() => {
-    if (offset === 0) return now;
-    const { start } = cycleRange(now, startDay);
-    const end = new Date(
-      start.getFullYear(),
-      start.getMonth() + offset + 1,
-      start.getDate()
-    );
-    return new Date(end.getTime() - 1);
-  }, [now, offset, startDay]);
+  const ref = useMemo(
+    () => cycleRef(now, startDay, offset),
+    [now, offset, startDay]
+  );
 
   const summary = useMemo(
     () => cycleSummary(employee, entries, ref),
