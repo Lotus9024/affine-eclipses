@@ -59,6 +59,15 @@ export const topLevelRoutes = [
           ),
       },
       {
+        // EclipSes: o link de convite (/invite/…) caía no 404 no celular
+        path: '/invite/:inviteId',
+        lazy: () => import('@affine/core/desktop/pages/invite'),
+      },
+      {
+        path: '/expired',
+        lazy: () => import('@affine/core/desktop/pages/expired'),
+      },
+      {
         path: '/sign-in',
         lazy: () => import('./pages/sign-in'),
       },
