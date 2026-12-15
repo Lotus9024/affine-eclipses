@@ -69,6 +69,7 @@ export class EclipsesAccountingRuntime {
       ['MM', this.cfg.mmUrl, secrets.mmSecret],
       ['PAY', this.cfg.payUrl, secrets.paySecret],
       ['TRADES', this.cfg.tradesUrl, secrets.tradesSecret],
+      ['ROVIOLET', this.cfg.rovioletUrl, secrets.rovioletSecret],
     ];
     const key = createHash('sha256')
       .update(JSON.stringify(entries))

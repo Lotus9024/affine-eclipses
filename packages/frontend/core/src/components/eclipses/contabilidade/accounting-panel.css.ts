@@ -81,6 +81,21 @@ export const cards = style({
   },
 });
 
+// Empresas fora da conta AbacatePay compartilhada: cartões soltos, abaixo da grade dos totais.
+export const separateCards = style({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+  gap: 12,
+  '@media': {
+    'screen and (max-width: 1000px)': {
+      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    },
+    'screen and (max-width: 520px)': {
+      gridTemplateColumns: 'minmax(0, 1fr)',
+    },
+  },
+});
+
 export const card = style({
   display: 'flex',
   flexDirection: 'column',
@@ -91,6 +106,12 @@ export const card = style({
   selectors: {
     '&[data-total="true"]': {
       background: cssVarV2('layer/background/secondary'),
+    },
+    // com uma quarta empresa na grade, o total ocupa a linha de baixo inteira
+    '&[data-wide="true"]': { gridColumn: '1 / -1' },
+    '&[data-separate="true"]': {
+      borderRadius: 8,
+      border: `1px solid ${border}`,
     },
   },
 });

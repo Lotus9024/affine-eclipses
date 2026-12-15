@@ -5,18 +5,22 @@ import { WorkspaceService } from '@affine/core/modules/workspace';
 import { useService } from '@toeverything/infra';
 import { useCallback, useMemo } from 'react';
 
-export type Company = 'MM' | 'PAY' | 'TRADES';
+export type Company = 'MM' | 'PAY' | 'TRADES' | 'ROVIOLET';
+/** Empresas que emitem NFS-e pelo AFFiNE (a RoViolet não emite). */
+export type NoteCompany = Exclude<Company, 'ROVIOLET'>;
 
 export const COMPANY_LABEL: Record<Company, string> = {
   MM: 'EclipSe MM',
   PAY: 'EclipSePay',
   TRADES: 'EclipSe TradeS',
+  ROVIOLET: 'RoViolet',
 };
 
 export const COMPANY_SHORT: Record<Company, string> = {
   MM: 'MM',
   PAY: 'Pay',
   TRADES: 'TradeS',
+  ROVIOLET: 'RoViolet',
 };
 
 export const KIND_LABEL: Record<string, string> = {
@@ -57,6 +61,11 @@ export interface CompanySummary {
   company: Company;
   label: string;
   configured: boolean;
+  /**
+   * Recebe na conta AbacatePay compartilhada: entra no caixa total e no "sem dono". O servidor
+   * decide (`ABACATE_SHARED_COMPANIES`); as outras aparecem à parte.
+   */
+  sharedAccount: boolean;
   ok: boolean;
   error: string | null;
   asOf: string | null;
@@ -118,8 +127,8 @@ export interface Preview {
   clientsWithoutTaker: number;
   items: number;
   skippedInvoiced: number;
-  companyCents: Record<Company, number>;
-  companyItems: Record<Company, number>;
+  companyCents: Record<NoteCompany, number>;
+  companyItems: Record<NoteCompany, number>;
   tradesDisabled?: boolean;
 }
 
@@ -157,8 +166,8 @@ export interface Note {
   status: string;
   amountCents: number;
   operations: number;
-  companyCents: Record<Company, number>;
-  companyOperations: Record<Company, number>;
+  companyCents: Record<NoteCompany, number>;
+  companyOperations: Record<NoteCompany, number>;
   takerName: string | null;
   takerDocumentMasked: string | null;
   dpsNumber: number | null;

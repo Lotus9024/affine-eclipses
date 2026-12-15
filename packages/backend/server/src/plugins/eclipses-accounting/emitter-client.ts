@@ -1,6 +1,6 @@
 /**
- * EclipSes: cliente das rotas `/internal/emitter/v1/*` de cada empresa (MM, Pay, TradeS), com a
- * assinatura HMAC do contrato (docs/eclipses/contabilidade-geral.md):
+ * EclipSes: cliente das rotas `/internal/emitter/v1/*` de cada empresa (MM, Pay, TradeS, RoViolet),
+ * com a assinatura HMAC do contrato (docs/eclipses/contabilidade-geral.md):
  *
  *   hex(HMAC-SHA256(segredo, METHOD \n PATH_COM_QUERY \n TIMESTAMP \n NONCE \n sha256hex(CORPO)))
  *

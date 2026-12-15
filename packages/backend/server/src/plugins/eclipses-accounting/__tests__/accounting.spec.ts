@@ -1,5 +1,6 @@
 // EclipSes: contabilidade geral — assinatura HMAC do contrato, agrupamento das notas (porte do
-// `planGrouped` da MM), junção das transações e ZIP do mês.
+// `planGrouped` da MM), junção das transações, painel com a RoViolet (empresa opcional, fora da conta
+// AbacatePay compartilhada) e ZIP do mês.
 import { createHash, createHmac } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 
@@ -14,7 +15,18 @@ import {
 } from '../emitter-client';
 import { FieldCrypto, noteAad, parseEncryptionKey } from '../field-crypto';
 import {
+  AccountingError,
+  type CompanyClients,
+  readOverview,
+  readTransactions,
+  readWithdrawals,
+} from '../panel';
+import {
+  ABACATE_SHARED_COMPANIES,
   type BillableItem,
+  COMPANIES,
+  type Company,
+  emptyPreview,
   groupedDescription,
   lastDayOfMonth,
   monthStatus,
@@ -23,6 +35,7 @@ import {
   validTaker,
 } from '../plan';
 import { decodeCursor, encodeCursor, mergePages } from '../transactions';
+import { renderWithdrawalsPdf } from '../withdrawals-pdf';
 import { buildZip, crc32 } from '../zip';
 
 const SECRET = 's'.repeat(40);
@@ -322,7 +335,12 @@ test('regras de mês, competência, discriminação e tomador válido (iguais à
 
 // ------------------------------------------------------- transações unificadas
 
-function tx(company: 'MM' | 'PAY', id: string, at: string): EmitterTransaction {
+function tx(
+  company: Company,
+  id: string,
+  at: string,
+  partial: Partial<EmitterTransaction> = {}
+): EmitterTransaction {
   return {
     id,
     company,
@@ -334,6 +352,7 @@ function tx(company: 'MM' | 'PAY', id: string, at: string): EmitterTransaction {
     status: 'COMPLETED',
     counterparty: null,
     invoice: null,
+    ...partial,
   };
 }
 
@@ -392,6 +411,376 @@ test('junção das transações respeita a ordem e o cursor de cada empresa', t 
     ['m3', 'p2']
   );
   t.is(second.next, null);
+});
+
+test('itens da mesma empresa no mesmo instante saem na ordem da página, sem repetir nem pular', t => {
+  // a RoViolet data gastos e retiradas ao meio-dia de Brasília e ordena o empate por id decrescente
+  const noon = '2026-11-10T15:00:00.000Z';
+  const roviolet = [
+    tx('ROVIOLET', 'pw:2', noon),
+    tx('ROVIOLET', 'ex:9', noon),
+    tx('ROVIOLET', 'ex:1', noon),
+  ];
+  const first = mergePages(
+    [
+      {
+        company: 'ROVIOLET',
+        state: { c: null, s: 0, d: false },
+        items: roviolet,
+        nextCursor: null,
+      },
+    ],
+    2
+  );
+  t.deepEqual(
+    first.items.map(item => item.id),
+    ['pw:2', 'ex:9']
+  );
+  const second = mergePages(
+    [
+      {
+        company: 'ROVIOLET',
+        state: first.next!.ROVIOLET!,
+        items: roviolet,
+        nextCursor: null,
+      },
+    ],
+    2
+  );
+  t.deepEqual(
+    second.items.map(item => item.id),
+    ['ex:1']
+  );
+  t.is(second.next, null);
+});
+
+// ------------------------------------------- painel: empresas e a RoViolet à parte
+
+interface Books {
+  /** `abacate` do resumo; a MM também informa o saldo real da conta. */
+  saldoCents: number;
+  clientesCents: number;
+  caixaCents: number;
+  realCents?: number;
+  transactions?: EmitterTransaction[];
+  /** Responde este status de erro em todas as rotas. */
+  failWith?: number;
+}
+
+const MM_BOOKS: Books = {
+  saldoCents: 100_000,
+  clientesCents: 60_000,
+  caixaCents: 40_000,
+  realCents: 151_000,
+  transactions: [
+    tx('MM', 'mm-w1', '2026-11-05T12:00:00.000Z', {
+      kind: 'PARTNER_WITHDRAWAL',
+      amountCents: -5_000,
+    }),
+    tx('MM', 'mm-t1', '2026-11-04T12:00:00.000Z'),
+  ],
+};
+const PAY_BOOKS: Books = {
+  saldoCents: 30_000,
+  clientesCents: 25_000,
+  caixaCents: 5_000,
+  transactions: [tx('PAY', 'pay-d1', '2026-11-03T12:00:00.000Z')],
+};
+const TRADES_BOOKS: Books = {
+  saldoCents: 20_000,
+  clientesCents: 0,
+  caixaCents: 20_000,
+  transactions: [
+    tx('TRADES', 'tr-w1', '2026-11-02T12:00:00.000Z', {
+      kind: 'PARTNER_WITHDRAWAL',
+      amountCents: 2_000,
+    }),
+  ],
+};
+// o que a RoViolet devolve: saldo = caixa, sem dinheiro de cliente, sem saldo real, valores positivos
+const ROVIOLET_BOOKS: Books = {
+  saldoCents: 7_777,
+  clientesCents: 0,
+  caixaCents: 7_777,
+  transactions: [
+    tx('ROVIOLET', 'pw:v2', '2026-11-20T15:00:00.000Z', {
+      kind: 'PARTNER_WITHDRAWAL',
+      description: 'Retirada de sócio',
+      amountCents: 3_000,
+      status: 'CANCELLED',
+      counterparty: 'Sócio',
+    }),
+    tx('ROVIOLET', 'pw:v1', '2026-11-10T15:00:00.000Z', {
+      kind: 'PARTNER_WITHDRAWAL',
+      description: 'Retirada de sócio',
+      amountCents: 4_000,
+      counterparty: 'Sócio',
+    }),
+    tx('ROVIOLET', 'ex:v1', '2026-11-10T15:00:00.000Z', {
+      kind: 'EXPENSE',
+      description: 'Servidor',
+      amountCents: 12_990,
+    }),
+    tx('ROVIOLET', 'sub:v1', '2026-11-01T09:30:00.000Z', {
+      kind: 'SUBSCRIPTION',
+      description: 'Assinatura Plus',
+      amountCents: 6_990,
+      counterparty: 'Cliente',
+    }),
+  ],
+};
+
+/** Clientes com `fetch` falso; empresa sem livros = sem URL/segredo (cliente `null`). */
+function clientsOf(books: Partial<Record<Company, Books>>) {
+  const calls: string[] = [];
+  const clients = {} as CompanyClients;
+  for (const company of COMPANIES) {
+    const book = books[company];
+    if (!book) {
+      clients[company] = null;
+      continue;
+    }
+    const fetchImpl: FetchLike = async url => {
+      calls.push(url);
+      if (book.failWith)
+        return {
+          status: book.failWith,
+          text: async () => '{"error":"UNAVAILABLE"}',
+        };
+      const { pathname, searchParams } = new URL(url);
+      if (pathname.endsWith('/summary'))
+        return {
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              company,
+              asOf: '2026-11-30T12:00:00.000Z',
+              abacate: {
+                saldoCents: book.saldoCents,
+                clientesCents: book.clientesCents,
+                caixaCents: book.caixaCents,
+              },
+              abacateRealBalanceCents: book.realCents ?? null,
+            }),
+        };
+      const kind = searchParams.get('kind');
+      return {
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            items: (book.transactions ?? []).filter(
+              item => !kind || item.kind === kind
+            ),
+            nextCursor: null,
+          }),
+      };
+    };
+    clients[company] = new EmitterClient(
+      company,
+      `https://${company.toLowerCase()}.example.com`,
+      SECRET,
+      fetchImpl
+    );
+  }
+  return { clients, calls };
+}
+
+const TODAY = { MM: MM_BOOKS, PAY: PAY_BOOKS, TRADES: TRADES_BOOKS };
+const ALL_TX = { companies: [...COMPANIES], limit: 50 };
+
+test('a RoViolet não emite NFS-e nem divide a conta AbacatePay por padrão', t => {
+  t.true(COMPANIES.includes('ROVIOLET'));
+  t.false(ABACATE_SHARED_COMPANIES.includes('ROVIOLET'));
+  t.deepEqual(emptyPreview().companyCents, { MM: 0, PAY: 0, TRADES: 0 });
+});
+
+test('RoViolet sem URL/segredo: saldos, transações e PDF iguais aos de hoje', async t => {
+  const { clients } = clientsOf(TODAY);
+  const overview = await readOverview(clients);
+  t.deepEqual(
+    overview.companies.map(item => item.company),
+    ['MM', 'PAY', 'TRADES'],
+    'a RoViolet desligada não aparece'
+  );
+  t.true(overview.complete);
+  t.is(overview.caixaTotalCents, 65_000);
+  t.is(overview.saldoTotalCents, 150_000);
+  t.is(overview.abacateRealBalanceCents, 151_000);
+  t.is(overview.semDonoCents, 1_000);
+
+  const page = await readTransactions(clients, ALL_TX);
+  t.deepEqual(page.errors, [], 'empresa desligada não é erro');
+  t.deepEqual(
+    page.items.map(item => item.id),
+    ['mm-w1', 'mm-t1', 'pay-d1', 'tr-w1']
+  );
+  const onlyRoViolet = await readTransactions(clients, {
+    companies: ['ROVIOLET'],
+    limit: 50,
+  });
+  t.deepEqual(onlyRoViolet, { items: [], nextCursor: null, errors: [] });
+
+  const withdrawals = await readWithdrawals(clients, '2026-11');
+  t.deepEqual(
+    withdrawals.map(entry => [entry.company, entry.items.map(item => item.id)]),
+    [
+      ['MM', ['mm-w1']],
+      ['PAY', []],
+      ['TRADES', ['tr-w1']],
+    ]
+  );
+  const pdf = await renderWithdrawalsPdf({
+    month: '2026-11',
+    generatedAt: new Date('2026-12-01T12:00:00Z'),
+    companies: withdrawals,
+  });
+  t.is(pdf.subarray(0, 5).toString(), '%PDF-');
+});
+
+test('RoViolet configurada: aparece à parte e fica fora do caixa total e do "sem dono"', async t => {
+  const { clients } = clientsOf({ ...TODAY, ROVIOLET: ROVIOLET_BOOKS });
+  const overview = await readOverview(clients);
+  t.deepEqual(
+    overview.companies.map(item => [item.company, item.sharedAccount]),
+    [
+      ['MM', true],
+      ['PAY', true],
+      ['TRADES', true],
+      ['ROVIOLET', false],
+    ]
+  );
+  const roviolet = overview.companies[3]!;
+  t.like(roviolet, {
+    label: 'RoViolet',
+    configured: true,
+    ok: true,
+    saldoCents: 7_777,
+    clientesCents: 0,
+    caixaCents: 7_777,
+  });
+  // mesmos números de quando ela não existia
+  t.true(overview.complete);
+  t.is(overview.caixaTotalCents, 65_000);
+  t.is(overview.saldoTotalCents, 150_000);
+  t.is(overview.abacateRealBalanceCents, 151_000);
+  t.is(overview.semDonoCents, 1_000);
+});
+
+test('RoViolet configurada: transações entram na lista e as retiradas no PDF', async t => {
+  const { clients, calls } = clientsOf({ ...TODAY, ROVIOLET: ROVIOLET_BOOKS });
+  const page = await readTransactions(clients, ALL_TX);
+  t.deepEqual(page.errors, []);
+  t.deepEqual(
+    page.items.map(item => item.id),
+    ['pw:v2', 'pw:v1', 'ex:v1', 'mm-w1', 'mm-t1', 'pay-d1', 'tr-w1', 'sub:v1']
+  );
+  t.is(page.items[0]!.companyLabel, 'RoViolet');
+  t.is(page.nextCursor, null);
+  const expenses = await readTransactions(clients, {
+    companies: ['ROVIOLET'],
+    kind: 'EXPENSE',
+    limit: 50,
+  });
+  t.deepEqual(
+    expenses.items.map(item => [item.id, item.amountCents, item.feeCents]),
+    [['ex:v1', 12_990, 0]]
+  );
+
+  calls.length = 0;
+  const withdrawals = await readWithdrawals(clients, '2026-11');
+  t.deepEqual(
+    withdrawals.map(entry => entry.company),
+    ['MM', 'PAY', 'TRADES', 'ROVIOLET']
+  );
+  t.deepEqual(
+    withdrawals[3]!.items.map(item => [item.id, item.status]),
+    [
+      ['pw:v2', 'CANCELLED'],
+      ['pw:v1', 'COMPLETED'],
+    ]
+  );
+  const call = new URL(calls.find(url => url.includes('roviolet'))!);
+  t.is(call.pathname, '/internal/emitter/v1/transactions');
+  t.is(call.searchParams.get('kind'), 'PARTNER_WITHDRAWAL');
+  t.is(call.searchParams.get('from'), '2026-11-01T03:00:00.000Z');
+  t.is(call.searchParams.get('limit'), '200');
+  const pdf = await renderWithdrawalsPdf({
+    month: '2026-11',
+    generatedAt: new Date('2026-12-01T12:00:00Z'),
+    companies: withdrawals,
+  });
+  t.is(pdf.subarray(0, 5).toString(), '%PDF-');
+});
+
+test('empresa configurada que não responde continua sendo erro (também a RoViolet)', async t => {
+  const { clients } = clientsOf({
+    ...TODAY,
+    ROVIOLET: { ...ROVIOLET_BOOKS, failWith: 503 },
+  });
+  const overview = await readOverview(clients);
+  t.like(overview.companies[3], {
+    company: 'ROVIOLET',
+    configured: true,
+    ok: false,
+    error: 'UNAVAILABLE',
+    caixaCents: null,
+  });
+  // os totais da conta compartilhada não dependem dela
+  t.true(overview.complete);
+  t.is(overview.semDonoCents, 1_000);
+  const page = await readTransactions(clients, ALL_TX);
+  t.deepEqual(page.errors, [{ company: 'ROVIOLET', error: 'UNAVAILABLE' }]);
+  t.is(page.items.length, 4);
+  const error = await t.throwsAsync(() => readWithdrawals(clients, '2026-11'), {
+    instanceOf: AccountingError,
+  });
+  t.is(error!.status, 503);
+  t.regex(error!.message, /RoViolet/);
+});
+
+test('empresa da conta compartilhada sem URL/segredo continua obrigatória', async t => {
+  const { clients } = clientsOf({
+    MM: MM_BOOKS,
+    TRADES: TRADES_BOOKS,
+    ROVIOLET: ROVIOLET_BOOKS,
+  });
+  const overview = await readOverview(clients);
+  t.like(overview.companies[1], {
+    company: 'PAY',
+    configured: false,
+    ok: false,
+    error: 'NOT_CONFIGURED',
+  });
+  t.false(overview.complete);
+  t.is(overview.semDonoCents, null);
+  const page = await readTransactions(clients, ALL_TX);
+  t.deepEqual(page.errors, [{ company: 'PAY', error: 'NOT_CONFIGURED' }]);
+  const error = await t.throwsAsync(() => readWithdrawals(clients, '2026-11'), {
+    instanceOf: AccountingError,
+  });
+  t.is(error!.status, 503);
+  t.regex(error!.message, /EclipSePay não está configurada/);
+});
+
+test('com a RoViolet na lista da conta compartilhada ela entra nos totais e vira obrigatória', async t => {
+  const shared: Company[] = [...ABACATE_SHARED_COMPANIES, 'ROVIOLET'];
+  const configured = clientsOf({ ...TODAY, ROVIOLET: ROVIOLET_BOOKS }).clients;
+  const overview = await readOverview(configured, shared);
+  t.true(overview.companies[3]!.sharedAccount);
+  t.is(overview.caixaTotalCents, 65_000 + 7_777);
+  t.is(overview.saldoTotalCents, 150_000 + 7_777);
+  t.is(overview.semDonoCents, 151_000 - 150_000 - 7_777);
+
+  const missing = clientsOf(TODAY).clients;
+  const partial = await readOverview(missing, shared);
+  t.like(partial.companies[3], { company: 'ROVIOLET', configured: false });
+  t.false(partial.complete);
+  t.is(partial.semDonoCents, null);
+  const page = await readTransactions(missing, ALL_TX, shared);
+  t.deepEqual(page.errors, [{ company: 'ROVIOLET', error: 'NOT_CONFIGURED' }]);
+  await t.throwsAsync(() => readWithdrawals(missing, '2026-11', { shared }), {
+    message: /RoViolet não está configurada/,
+  });
 });
 
 // ------------------------------------------------------------- cifra e ZIP

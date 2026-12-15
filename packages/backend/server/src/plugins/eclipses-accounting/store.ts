@@ -13,9 +13,9 @@ import { PrismaClient } from '@prisma/client';
 
 import type { NfseEnvironment } from './nfse/environment';
 import {
-  COMPANIES,
-  type Company,
   dpsNumberFloor,
+  NOTE_COMPANIES,
+  type NoteCompany,
   type PlanPreview,
 } from './plan';
 
@@ -54,12 +54,12 @@ export interface NoteToSave {
   serviceCode: string;
   amountCents: number;
   operations: number;
-  companyCents: Record<Company, number>;
-  companyOperations: Record<Company, number>;
+  companyCents: Record<NoteCompany, number>;
+  companyOperations: Record<NoteCompany, number>;
   takerDocumentEncrypted: string | null;
   takerNameEncrypted: string | null;
   items: Array<{
-    company: Company;
+    company: NoteCompany;
     itemId: string;
     feeCents: number;
     occurredAt: string;
@@ -76,8 +76,8 @@ export interface StoredNote {
   status: string;
   amountCents: number;
   operations: number;
-  companyCents: Record<Company, number>;
-  companyOperations: Record<Company, number>;
+  companyCents: Record<NoteCompany, number>;
+  companyOperations: Record<NoteCompany, number>;
   takerDocumentEncrypted: string | null;
   takerNameEncrypted: string | null;
   dpsNumber: number | null;
@@ -214,8 +214,8 @@ type NoteRow = {
   status: string;
   amount_cents: string;
   operations: number;
-  company_cents: Record<Company, number>;
-  company_operations: Record<Company, number>;
+  company_cents: Record<NoteCompany, number>;
+  company_operations: Record<NoteCompany, number>;
   taker_document_encrypted: string | null;
   taker_name_encrypted: string | null;
   dps_number: string | null;
@@ -357,7 +357,7 @@ export class EclipsesAccountingStore {
   /** Itens (entre `itemIds`) já numa nota viva deste emissor no ambiente. */
   async linkedItems(
     environment: NfseEnvironment,
-    company: Company,
+    company: NoteCompany,
     itemIds: readonly string[]
   ): Promise<Set<string>> {
     if (itemIds.length === 0) return new Set();
@@ -427,7 +427,7 @@ export class EclipsesAccountingStore {
           note.takerDocumentEncrypted,
           note.takerNameEncrypted
         );
-        for (const company of COMPANIES) {
+        for (const company of NOTE_COMPANIES) {
           const items = note.items.filter(item => item.company === company);
           if (items.length === 0) continue;
           await tx.$executeRawUnsafe(
@@ -825,9 +825,11 @@ export class EclipsesAccountingStore {
 
   async noteItems(
     noteId: string
-  ): Promise<Array<{ company: Company; itemId: string; recorded: boolean }>> {
+  ): Promise<
+    Array<{ company: NoteCompany; itemId: string; recorded: boolean }>
+  > {
     const rows = await this.query<{
-      company: Company;
+      company: NoteCompany;
       item_id: string;
       recorded: boolean;
     }>(
@@ -911,7 +913,7 @@ export class EclipsesAccountingStore {
     return rows.map(row => this.mapIssued(row));
   }
 
-  async itemsRecorded(noteId: string, company: Company) {
+  async itemsRecorded(noteId: string, company: NoteCompany) {
     await this.execute(
       `UPDATE ${T.items} SET recorded_at = now()
         WHERE note_id = $1::uuid AND company = $2 AND recorded_at IS NULL`,
@@ -959,8 +961,8 @@ export class EclipsesAccountingStore {
   }
 
   /** Empresas com itens na nota (liberados ou não: a reserva é por nota). */
-  async noteCompanies(noteId: string): Promise<Company[]> {
-    const rows = await this.query<{ company: Company }>(
+  async noteCompanies(noteId: string): Promise<NoteCompany[]> {
+    const rows = await this.query<{ company: NoteCompany }>(
       `SELECT DISTINCT company FROM ${T.items} WHERE note_id = $1::uuid`,
       noteId
     );

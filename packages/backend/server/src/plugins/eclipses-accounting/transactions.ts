@@ -26,6 +26,11 @@ export function decodeCursor(value: string | undefined): MergedCursor | null {
  * cursor opaco; o cursor combinado guarda, por empresa, o cursor da página atual e quantos itens
  * dela já saíram (`s`). Só sai item que não pode ser ultrapassado por um item ainda não lido de
  * outra empresa (corte no último item lido de cada empresa que tem mais).
+ *
+ * Itens da mesma empresa com o mesmo `occurredAt` (a RoViolet data gastos e retiradas ao meio-dia
+ * do dia informado) saem na ordem em que a empresa mandou: `s` conta os primeiros itens da página,
+ * então a ordem de saída de cada empresa tem que ser a da página, senão um corte no meio do empate
+ * repete um item e pula outro.
  */
 export function mergePages(
   pages: Array<{
@@ -49,13 +54,15 @@ export function mergePages(
       cutoff = Math.max(cutoff, time(page.rest[page.rest.length - 1]));
   }
   const merged = available
-    .flatMap(page => page.rest.map(item => ({ item, company: page.company })))
+    .flatMap(page =>
+      page.rest.map((item, index) => ({ item, company: page.company, index }))
+    )
     .filter(entry => time(entry.item) >= cutoff)
     .sort(
       (a, b) =>
         time(b.item) - time(a.item) ||
         a.company.localeCompare(b.company) ||
-        a.item.id.localeCompare(b.item.id)
+        a.index - b.index
     )
     .slice(0, limit);
   const used = new Map<Company, number>();

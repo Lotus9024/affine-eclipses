@@ -5,11 +5,16 @@ TradeS) dentro da conta AbacatePay da EclipSePay LTDA, as transações das três
 **toda a emissão de NFS-e** (certificado A1, numeração DPS, Sefin Nacional, XML/PDF). Cada site
 continua mostrando só o que é dele; a retirada de sócio continua em cada site.
 
+A **RoViolet** é a quarta empresa: entra nos saldos, nas transações e no PDF de retiradas
+de sócio, mas fica **à parte** dos totais da conta AbacatePay e **não emite NFS-e** pelo AFFiNE. Ver
+[RoViolet](#roviolet-quarta-empresa).
+
 Código:
 
 - servidor: `packages/backend/server/src/plugins/eclipses-accounting/`
-  (`controller.ts` rotas, `service.ts` painel, `worker.ts` emissão, `store.ts` tabelas,
-  `emitter-client.ts` HMAC, `nfse/*` porte do emissor da MM, `plan.ts` agrupamento);
+  (`controller.ts` rotas, `service.ts` painel, `panel.ts` leituras das empresas (resumo,
+  transações, retiradas), `worker.ts` emissão, `store.ts` tabelas, `emitter-client.ts` HMAC,
+  `nfse/*` porte do emissor da MM, `plan.ts` empresas e agrupamento);
 - app: `packages/frontend/core/src/components/eclipses/contabilidade/` (página do tipo
   `contabilidade`).
 
@@ -24,12 +29,15 @@ Definições por empresa, dentro da conta AbacatePay da EclipSePay LTDA:
 - **Caixa** = dinheiro livre da empresa pelos livros (lucro − retiradas − gastos − reservas).
 - **Saldo** = Clientes + Caixa (a parte daquela empresa na AbacatePay).
 - No AFFiNE: Saldo e Caixa de cada empresa, **Caixa total** = soma dos 3 caixas; diferença =
-  saldo real da AbacatePay − soma dos 3 saldos (mostrada como "sem dono").
+  saldo real da AbacatePay − soma dos 3 saldos (mostrada como "sem dono"). Os "3" são as empresas
+  da conta compartilhada (`ABACATE_SHARED_COMPANIES`); a RoViolet fica fora dessas contas.
 
-### Autenticação (igual nas 3 empresas)
+### Autenticação (igual em todas as empresas)
 
 Prefixo `/internal/emitter/v1/`. Um segredo por empresa (≥ 32 caracteres):
-`MM_EMITTER_SECRET`, `PAY_EMITTER_SECRET`, `TRADES_EMITTER_SECRET` (o AFFiNE tem os três).
+`MM_EMITTER_SECRET`, `PAY_EMITTER_SECRET`, `TRADES_EMITTER_SECRET`, `ROVIOLET_EMITTER_SECRET` (o
+AFFiNE tem todos). No app da RoViolet o mesmo segredo se chama `VIOLET_EMITTER_SECRET` (o
+repositório dela mantém esse nome).
 Cabeçalhos:
 
 - `x-emitter-timestamp`: epoch em ms (13 dígitos), janela ±60 s;
@@ -48,7 +56,7 @@ se houver, e a query na ordem enviada), ex. `/internal/emitter/v1/billable?month
 ### 1. `GET /internal/emitter/v1/summary`
 
 ```json
-{ "company": "MM" | "PAY" | "TRADES", "asOf": "ISO",
+{ "company": "MM" | "PAY" | "TRADES" | "ROVIOLET", "asOf": "ISO",
   "abacate": { "saldoCents": 0, "clientesCents": 0, "caixaCents": 0 },
   "abacateRealBalanceCents": 0 | null }
 ```
@@ -70,6 +78,8 @@ Nunca dado parcial: sem dado confiável → 503 `{ "error": "UNAVAILABLE" }`.
 Só movimentos da AbacatePay. Ordem decrescente por `occurredAt`.
 
 ### 3. `GET /internal/emitter/v1/billable?month=YYYY-MM`
+
+Só MM, Pay e TradeS (a RoViolet não tem esta rota nem as das seções 4 e 5).
 
 Mês atual ou anteriores (futuro → 400 `INVALID_MONTH`).
 
@@ -169,7 +179,7 @@ workspace ou usuário recebe 403.
 
 | Rota | O quê |
 | --- | --- |
-| `GET overview` | saldo/caixa/clientes das 3 empresas, caixa total, saldo real AbacatePay, "sem dono", estado do emissor |
+| `GET overview` | saldo/caixa/clientes de cada empresa (`sharedAccount` diz se ela é da conta AbacatePay compartilhada), caixa total, saldo real AbacatePay e "sem dono" (só da conta compartilhada), estado do emissor |
 | `GET transactions?company=MM,PAY&kind=&from=&to=&limit=&cursor=` | transações das empresas juntas, mais novas primeiro, cursor combinado |
 | `POST notes/preview` `{ "month": "AAAA-MM" }` | gera a prévia (mês atual incluso) |
 | `GET notes/requests/current` | pedido ativo (ou o último) |
@@ -179,6 +189,7 @@ workspace ou usuário recebe 403.
 | `GET notes?month=&status=&limit=&offset=` | notas (tomador com documento mascarado) |
 | `GET notes/:id/xml`, `GET notes/:id/pdf` | XML autorizado e DANFSe |
 | `GET notes/xml?month=AAAA-MM` | ZIP com os XMLs emitidos no mês |
+| `GET withdrawals/pdf?month=AAAA-MM` | PDF com as retiradas de sócio do mês de cada empresa (nunca parcial: empresa configurada sem resposta → 503) |
 
 ## Variáveis de ambiente (app do AFFiNE na Square)
 
@@ -188,7 +199,9 @@ workspace ou usuário recebe 403.
 | `ECLIPSES_MM_EMITTER_URL` | | URL base da MM (sem `/internal/...`) |
 | `ECLIPSES_PAY_EMITTER_URL` | | URL base da Pay |
 | `ECLIPSES_TRADES_EMITTER_URL` | | URL base da TradeS |
+| `ECLIPSES_ROVIOLET_EMITTER_URL` | vazio (RoViolet desligada) | URL base da RoViolet (só a origem, sem `/internal/...`), ex. `https://<host-da-roviolet>` |
 | `MM_EMITTER_SECRET`, `PAY_EMITTER_SECRET`, `TRADES_EMITTER_SECRET` | | segredos HMAC (≥ 32 caracteres), iguais aos de cada empresa |
+| `ROVIOLET_EMITTER_SECRET` | vazio (RoViolet desligada) | segredo HMAC da RoViolet: 32 a 512 caracteres, sem espaços, o mesmo valor que no app da RoViolet fica em `VIOLET_EMITTER_SECRET` (lá a variável tem esse nome) |
 | `NFSE_ENVIRONMENT` | `homologacao` | `homologacao` ou `producao` |
 | `NFSE_CERT_PEM_BASE64` ou `NFSE_CERT_PEM_BASE64_1..9` | | base64 do PEM exportado do `.pfx` (inteiro ou em partes consecutivas, como na MM) |
 | `NFSE_CERT_PASSWORD` | | senha da chave, se o PEM tiver chave cifrada |
@@ -209,6 +222,58 @@ workspace ou usuário recebe 403.
 Os segredos (HMAC, certificado, senha, chave) são lidos só do ambiente; os demais também aceitam
 a configuração do servidor (`eclipsesAccounting.*`). Gerar a chave:
 `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+
+## RoViolet (quarta empresa)
+
+A RoViolet expõe só `summary` e `transactions` (mesma autenticação HMAC):
+
+- `summary`: `company: "ROVIOLET"`, `abacate.saldoCents = caixaCents` (caixa pelos livros: receita −
+  gastos − retiradas), `clientesCents: 0`, `abacateRealBalanceCents: null`.
+- `transactions`: só `SUBSCRIPTION`, `EXPENSE` e `PARTNER_WITHDRAWAL`; `amountCents` sempre
+  positivo, `feeCents` 0, `status` `COMPLETED` ou `CANCELLED`. Gastos e retiradas vêm datados ao
+  meio-dia de Brasília do dia informado (vários itens com o mesmo `occurredAt`); a junção das
+  transações mantém a ordem que a empresa mandou nesses empates.
+- Sem `billable`, `claims`, `invoices` nem `dps-floors`: ela não entra na prévia, na emissão nem
+  no registro de notas (`NoteCompany`/`NOTE_COMPANIES` em `plan.ts` são só MM, Pay e TradeS).
+
+No painel:
+
+- **Saldos**: cartão próprio, abaixo da grade, com o aviso de que está fora da conta AbacatePay
+  compartilhada. O caixa dela **não** entra no "Caixa total", no saldo somado nem no "Sem dono".
+- **Transações**: entra na lista e no filtro "Empresa".
+- **PDF de retiradas de sócio**: as retiradas dela entram, com subtotal próprio e no total geral.
+
+### Conta compartilhada: `ABACATE_SHARED_COMPANIES`
+
+A constante `ABACATE_SHARED_COMPANIES` (`plan.ts`) lista as empresas que recebem na conta
+AbacatePay da EclipSePay LTDA. Hoje: `MM`, `PAY`, `TRADES`. Ela decide duas coisas:
+
+- **Totais**: só as empresas da lista entram no "Caixa total", no saldo somado e no "Sem dono"
+  (saldo real da conta − soma dos saldos delas). O saldo real só é aceito de uma empresa da lista.
+- **Obrigatória ou opcional**: empresa da lista é obrigatória (sem URL/segredo ou sem resposta, o
+  total sai como parcial, o "Sem dono" fica vazio e o PDF de retiradas responde 503). Empresa fora
+  da lista é opcional: **sem URL/segredo fica desligada** (não aparece nos saldos, no filtro, nas
+  transações nem no PDF, e nada disso é erro). Configurada e sem resposta, vale a regra de
+  sempre: o cartão e a lista mostram o erro e o PDF responde 503 (nunca sai parcial).
+
+Para a RoViolet passar a contar na conta compartilhada (quando o dono confirmar que ela recebe na
+mesma conta AbacatePay): acrescentar `'ROVIOLET'` à constante, com a URL e o segredo dela já
+cadastrados, e publicar o servidor. O app não muda: ele lê `sharedAccount` de `GET overview` e o
+cartão dela passa para a grade dos totais.
+
+### Ligar a RoViolet em produção
+
+1. No app da RoViolet: definir `VIOLET_EMITTER_SECRET=<segredo>` (32 a 512 caracteres, sem
+   espaços; **lá** a variável se chama assim, sem o "RO") e reiniciar. Sem ele,
+   `/internal/emitter/v1/*` responde 404.
+2. No app do AFFiNE: definir `ECLIPSES_ROVIOLET_EMITTER_URL=https://<host-da-roviolet>` (só a
+   origem, sem `/internal/...`) e `ROVIOLET_EMITTER_SECRET=<o mesmo segredo>` e reiniciar.
+3. Abrir a página de Contabilidade: o cartão da RoViolet aparece abaixo da grade. `Sem resposta
+   (NOT_FOUND)` = segredo ausente/inválido na RoViolet; `Sem resposta (UNAUTHORIZED)` = segredos
+   diferentes ou relógio fora da janela de ±60 s.
+
+Com só um dos dois (URL ou segredo) no AFFiNE, ou segredo com menos de 32 caracteres, a RoViolet
+continua desligada e o log do servidor avisa `ROVIOLET: URL ou segredo do emissor inválido`.
 
 ## Workspace privado e página
 
@@ -254,7 +319,8 @@ mais o `dist/main.js` compilado deste fork (workflow `eclipses-server.yml`, arte
 ## Testes
 
 `packages/backend/server/src/plugins/eclipses-accounting/__tests__/` (ava): assinatura HMAC,
-cliente das empresas, agrupamento (`planGrouped`), junção das transações, cifra, ZIP, DPS
+cliente das empresas, agrupamento (`planGrouped`), junção das transações, painel com a RoViolet
+(configurada, desligada, sem resposta e fora/dentro da conta compartilhada), cifra, ZIP, DPS
 assinada, certificado, DANFSe e QR Code (fixtures e certificados de teste da MM). Rodar sem o
 binário nativo:
 
