@@ -1,13 +1,19 @@
 // EclipSes: "Pendências" pages — read and write the page's own database block
 // (the first `affine:database` with a "Status" select) through blocksuite.
-import { deleteRows, updateCell } from '@blocksuite/affine/blocks/database';
+import {
+  DatabaseBlockDataSource,
+  deleteRows,
+  getTagColor,
+  updateCell,
+  updateProperty,
+} from '@blocksuite/affine/blocks/database';
 import type { DatabaseBlockModel } from '@blocksuite/affine/model';
 import { type Store, Text } from '@blocksuite/affine/store';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 export type SelectOption = { id: string; value: string; color: string };
 
-type Column = {
+export type Column = {
   id: string;
   type: string;
   name: string;
@@ -27,11 +33,15 @@ export type PendencyRow = {
   typeId?: string;
   /** text of the "Responsável" cell */
   responsibleText: string;
+  /** EclipSes: name in the "Voltar para" cell (option name or text) */
+  returnToText: string;
 };
 
 export type PendencyBoard = {
   databaseId: string;
   model: DatabaseBlockModel;
+  /** EclipSes: every column of the base (for the configuration) */
+  columns: Column[];
   statusOptions: SelectOption[];
   urgencyOptions: SelectOption[];
   typeOptions: SelectOption[];
@@ -107,6 +117,7 @@ export function usePendencyBoard(doc: Store | undefined | null) {
     const type = findColumn(columns, ['tipo'], 'select');
     const client = findColumn(columns, ['usuario', 'cliente']);
     const responsible = findColumn(columns, ['responsavel']);
+    const returnTo = findColumn(columns, ['voltar para']);
     const cells = model.props.cells ?? {};
     const rows: PendencyRow[] = model.children.map((child, index) => {
       const rowCells = cells[child.id] ?? {};
@@ -136,11 +147,13 @@ export function usePendencyBoard(doc: Store | undefined | null) {
         urgencyId: select(urgency),
         typeId: select(type),
         responsibleText: cellText(value(responsible)).trim(),
+        returnToText: personCellText(returnTo, value(returnTo)),
       };
     });
     return {
       databaseId: model.id,
       model,
+      columns: columns.map(c => ({ ...c, data: c.data ?? {} })),
       statusOptions: optionsOf(status),
       urgencyOptions: optionsOf(urgency),
       typeOptions: optionsOf(type),
@@ -188,6 +201,18 @@ export function usePendencyBoard(doc: Store | undefined | null) {
     [board, doc]
   );
 
+  /** EclipSes: writes the name of the "Voltar para" person in its cell */
+  const setReturnToText = useCallback(
+    (rowId: string, name: string) => {
+      if (!board || !doc || doc.readonly) return;
+      const columns = board.model.props.columns as Column[];
+      const returnTo = findColumn(columns, ['voltar para']);
+      if (!returnTo) return;
+      writePersonCell(board.model, rowId, returnTo.id, name);
+    },
+    [board, doc]
+  );
+
   /** adds a row at the top of the database; returns its id */
   const createRow = useCallback(
     (draft: PendencyDraft) => {
@@ -231,6 +256,12 @@ export function usePendencyBoard(doc: Store | undefined | null) {
             client.type === 'rich-text' ? new Text(draft.client) : draft.client
           );
         }
+        // EclipSes: the other fields asked in "Nova pendência" (by column id)
+        for (const [columnId, raw] of Object.entries(draft.cells ?? {})) {
+          const column = columns.find(c => c.id === columnId);
+          if (!column || column === status) continue;
+          set(column, cellValueOf(column, raw));
+        }
       });
       return created[0] ?? null;
     },
@@ -250,11 +281,177 @@ export function usePendencyBoard(doc: Store | undefined | null) {
     [board, doc]
   );
 
-  return { board, setStatus, setResponsibleText, createRow, deleteRow };
+  /** EclipSes: a new column of the base (settings dialog); returns its id */
+  const addColumn = useCallback(
+    (type: string, name: string) => {
+      if (!board || !doc || doc.readonly) return null;
+      const source = new DatabaseBlockDataSource(board.model);
+      return source.propertyAdd('end', { type, name }) ?? null;
+    },
+    [board, doc]
+  );
+
+  /** EclipSes: replaces the options of a select column (settings dialog) */
+  const setColumnOptions = useCallback(
+    (columnId: string, options: SelectOption[]) => {
+      if (!board || !doc || doc.readonly) return;
+      updateProperty(board.model, columnId, column => ({
+        data: { ...column.data, options },
+      }));
+    },
+    [board, doc]
+  );
+
+  return {
+    board,
+    setStatus,
+    setResponsibleText,
+    setReturnToText,
+    createRow,
+    deleteRow,
+    addColumn,
+    setColumnOptions,
+  };
+}
+
+/**
+ * EclipSes: the name a person cell holds ("Voltar para"): the option name of
+ * a select (older bases) or the text.
+ */
+export const personCellText = (
+  column: Pick<Column, 'type' | 'data'> | undefined,
+  value: unknown
+): string => {
+  if (!column) return '';
+  if (column.type === 'select') {
+    if (typeof value !== 'string' || !value) return '';
+    const option = (
+      Array.isArray(column.data?.options)
+        ? (column.data.options as SelectOption[])
+        : []
+    ).find(o => o && o.id === value);
+    return (option?.value ?? '').trim();
+  }
+  return cellText(value).trim();
+};
+
+/**
+ * EclipSes: writes a person's name in a cell ("Voltar para"): text in a
+ * rich-text column; in a select column the option with that name (created
+ * when missing — existing options are never removed). Empty clears it.
+ */
+export function writePersonCell(
+  model: DatabaseBlockModel,
+  rowId: string,
+  columnId: string,
+  name: string
+) {
+  const column = (model.props.columns as Column[]).find(c => c.id === columnId);
+  if (!column) return;
+  if (column.type === 'rich-text') {
+    updateCell(model, rowId, { columnId, value: new Text(name) });
+    return;
+  }
+  if (column.type !== 'select') return;
+  if (!name.trim()) {
+    updateCell(model, rowId, { columnId, value: undefined });
+    return;
+  }
+  const options = Array.isArray(column.data?.options)
+    ? (column.data.options as SelectOption[]).filter(o => o && o.id)
+    : [];
+  const existing = options.find(o => sameName(o.value, name));
+  const option = existing ?? newOption(name.trim());
+  model.store.transact(() => {
+    if (!existing) {
+      updateProperty(model, columnId, current => ({
+        data: { ...current.data, options: [...options, option] },
+      }));
+    }
+    updateCell(model, rowId, { columnId, value: option.id });
+  });
+}
+
+/**
+ * EclipSes: the value a cell stores for what the "Nova pendência" form holds
+ * (string for text/link, option id(s), timestamp, boolean).
+ */
+export const cellValueOf = (column: Column, raw: unknown): unknown => {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  switch (column.type) {
+    case 'rich-text':
+      return typeof raw === 'string' ? new Text(raw) : undefined;
+    case 'checkbox':
+      return raw === true;
+    case 'number': {
+      const n = typeof raw === 'number' ? raw : Number(raw);
+      return Number.isFinite(n) ? n : undefined;
+    }
+    case 'date':
+      return typeof raw === 'number' ? raw : undefined;
+    case 'multi-select':
+      return Array.isArray(raw) && raw.length ? raw : undefined;
+    default:
+      return raw;
+  }
+};
+
+/** EclipSes: a new select option with a tag color */
+export const newOption = (value: string): SelectOption => ({
+  id: crypto.randomUUID(),
+  value,
+  color: getTagColor(),
+});
+
+/**
+ * EclipSes: "Criar base de pendências" — a database block at the end of the
+ * page with the default columns. Returns the database id.
+ */
+export function createPendencyBase(doc: Store) {
+  if (doc.readonly) return null;
+  const note =
+    doc.getBlocksByFlavour('affine:note')[0]?.model ??
+    (doc.root
+      ? doc.getBlock(doc.addBlock('affine:note', {}, doc.root.id))?.model
+      : null);
+  if (!note) return null;
+  let databaseId: string | null = null;
+  doc.transact(() => {
+    databaseId = doc.addBlock(
+      'affine:database',
+      { title: new Text('Pendências') },
+      note.id
+    );
+    const model = doc.getBlock(databaseId)?.model as
+      | DatabaseBlockModel
+      | undefined;
+    if (!model) return;
+    const source = new DatabaseBlockDataSource(model);
+    source.viewManager.viewAdd('table');
+    const add = (type: string, name: string, options?: string[]) => {
+      const id = source.propertyAdd('end', { type, name });
+      if (id && options) {
+        updateProperty(model, id, column => ({
+          data: { ...column.data, options: options.map(newOption) },
+        }));
+      }
+    };
+    add('select', 'Status', ['Nova', 'Atualizada', 'Respondida', 'Resolvida']);
+    add('rich-text', 'Responsável');
+    add('select', 'Urgência', ['Alta', 'Média', 'Baixa']);
+    add('select', 'Tipo', []);
+    add('link', 'Ticket de suporte');
+    // EclipSes: a person (picked like Responsável); the cell holds the name
+    add('rich-text', 'Voltar para');
+    add('date', 'Resolvida em');
+  });
+  return databaseId;
 }
 
 export type PendencyDraft = {
   title: string;
+  /** EclipSes: other asked fields, by column id (raw form values) */
+  cells?: Record<string, unknown>;
   /** the ticket page of the row (its title becomes a link to it) */
   docRefId?: string;
   client?: string;

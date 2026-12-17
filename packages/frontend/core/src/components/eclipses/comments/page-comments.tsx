@@ -7,6 +7,7 @@ import {
   IconButton,
   Menu,
   MenuItem,
+  toast,
   useConfirmModal,
 } from '@affine/component';
 import { useGuard } from '@affine/core/components/guard';
@@ -19,7 +20,13 @@ import type {
   DocCommentReply,
 } from '@affine/core/modules/comment/types';
 import { i18nTime } from '@affine/i18n';
-import { DoneIcon, MoreHorizontalIcon } from '@blocksuite/icons/rc';
+import type { BlockSnapshot, DocSnapshot } from '@blocksuite/affine/store';
+import {
+  CopyIcon,
+  DeleteIcon,
+  DoneIcon,
+  MoreHorizontalIcon,
+} from '@blocksuite/icons/rc';
 import { useLiveData, useService } from '@toeverything/infra';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -50,6 +57,28 @@ const useOwnCommentEntity = (docId: string) => {
 
 const formatTime = (time: number) =>
   i18nTime(time, { absolute: { accuracy: 'minute' } });
+
+// EclipSes: texto puro de um comentário, a partir do snapshot (cada bloco com
+// texto vira uma linha)
+const snapshotToPlainText = (snapshot: DocSnapshot | undefined) => {
+  if (!snapshot) return '';
+  const lines: string[] = [];
+  const walk = (block: BlockSnapshot) => {
+    const text = block.props?.text as
+      | { delta?: { insert?: unknown }[] }
+      | undefined;
+    if (text && Array.isArray(text.delta)) {
+      lines.push(
+        text.delta
+          .map(op => (typeof op.insert === 'string' ? op.insert : ''))
+          .join('')
+      );
+    }
+    block.children?.forEach(walk);
+  };
+  walk(snapshot.blocks);
+  return lines.join('\n').trim();
+};
 
 const Entry = ({
   entity,
@@ -91,6 +120,22 @@ const Entry = ({
         else await entity.deleteComment(item.id);
       },
     });
+  };
+
+  // EclipSes: "Copiar texto" no menu "…" de cada comentário
+  const handleCopy = () => {
+    const text = snapshotToPlainText(item.content?.snapshot);
+    if (!text) {
+      toast('Comentário sem texto para copiar');
+      return;
+    }
+    navigator.clipboard
+      .writeText(text)
+      .then(() => toast('Texto copiado'))
+      .catch(err => {
+        console.error(err);
+        toast('Não foi possível copiar o texto');
+      });
   };
 
   if (!item.content) return null;
@@ -137,18 +182,27 @@ const Entry = ({
               />
             )
           ) : null}
-          {canDelete ? (
-            <Menu
-              rootOptions={{ open: menuOpen, onOpenChange: setMenuOpen }}
-              items={
-                <MenuItem type="danger" onClick={handleDelete}>
-                  Excluir
+          <Menu
+            rootOptions={{ open: menuOpen, onOpenChange: setMenuOpen }}
+            items={
+              <>
+                <MenuItem prefixIcon={<CopyIcon />} onClick={handleCopy}>
+                  Copiar texto
                 </MenuItem>
-              }
-            >
-              <IconButton size="16" icon={<MoreHorizontalIcon />} />
-            </Menu>
-          ) : null}
+                {canDelete ? (
+                  <MenuItem
+                    type="danger"
+                    prefixIcon={<DeleteIcon />}
+                    onClick={handleDelete}
+                  >
+                    Excluir
+                  </MenuItem>
+                ) : null}
+              </>
+            }
+          >
+            <IconButton size="16" icon={<MoreHorizontalIcon />} />
+          </Menu>
         </div>
       </div>
       {preview ? <div className={styles.quote}>{preview}</div> : null}

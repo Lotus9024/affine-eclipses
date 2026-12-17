@@ -6,6 +6,7 @@ import {
   useConfirmModal,
 } from '@affine/component';
 import { usePageHelper } from '@affine/core/blocksuite/block-suite-page-list/utils';
+import { ChildIconMenuItem } from '@affine/core/components/eclipses/sidebar-config/child-icon';
 import { Guard } from '@affine/core/components/guard';
 import { useAppSettingHelper } from '@affine/core/components/hooks/affine/use-app-setting-helper';
 import { useBlockSuiteMetaHelper } from '@affine/core/components/hooks/affine/use-block-suite-meta-helper';
@@ -18,6 +19,7 @@ import { WorkbenchService } from '@affine/core/modules/workbench';
 import { WorkspaceService } from '@affine/core/modules/workspace';
 import { useI18n } from '@affine/i18n';
 import { track } from '@affine/track';
+import { notifySubpageCreated } from '@blocksuite/affine/shared/utils';
 import {
   DeleteIcon,
   DuplicateIcon,
@@ -134,13 +136,23 @@ export const useNavigationPanelDocNodeOperations = (
       const newDoc = createPage();
       // TODO: handle timeout & error
       await docsService.addLinkedDoc(docId, newDoc.id);
+      // EclipSes: default sub-page icon of this page
+      notifySubpageCreated(workspaceService.workspace.id, docId, newDoc.id);
       track.$.navigationPanel.docs.createDoc({ control: 'linkDoc' });
       track.$.navigationPanel.docs.linkDoc({ control: 'createDoc' });
       options.openNodeCollapsed();
     } finally {
       setAddLinkedPageLoading(false);
     }
-  }, [createPage, guardService, docId, docsService, options, t]);
+  }, [
+    createPage,
+    guardService,
+    docId,
+    docsService,
+    options,
+    t,
+    workspaceService,
+  ]);
 
   const handleToggleFavoriteDoc = useCallback(() => {
     compatibleFavoriteItemsAdapter.toggle(docId, 'doc');
@@ -171,6 +183,11 @@ export const useNavigationPanelDocNodeOperations = (
             },
           ]
         : []),
+      // EclipSes: default icon of the sub-pages (sidebar configuration mode)
+      {
+        index: 49,
+        view: <ChildIconMenuItem docId={docId} />,
+      },
       {
         index: 50,
         view: (

@@ -332,3 +332,56 @@ export class WorkspaceMcpData {
     return result;
   }
 }
+
+// EclipSes: default icon of the sub-pages of a page (`docProperties.
+// eclipsesChildIcon`, JSON of the icon the explorerIcon table stores). Set in
+// the app (sidebar configuration mode) or with the MCP tool set_child_icon.
+
+/** the default sub-page icon saved on a page (null when none or unreadable) */
+export function parseChildIcon(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw !== 'string' || !raw) return null;
+  try {
+    const icon = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!icon || typeof icon !== 'object') return null;
+    if (icon.type === 'emoji' && icon.unicode) return icon;
+    if (icon.type === 'affine-icon' && icon.name) return icon;
+    if (icon.type === 'image' && icon.url) return icon;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * gives a just-created sub-page the default icon of its parent page; a page
+ * that already has an icon keeps it. Returns the icon applied, if any.
+ */
+export async function applyChildIcon(
+  data: WorkspaceMcpData,
+  workspaceId: string,
+  userId: string,
+  parentId: string,
+  childId: string
+) {
+  if (!parentId || !childId || parentId === childId) return null;
+  const properties = await data.loadOrEmpty(
+    workspaceId,
+    data.tableDocId(workspaceId, 'docProperties')
+  );
+  const icon = parseChildIcon(
+    tableRow(properties, parentId)?.eclipsesChildIcon
+  );
+  if (!icon) return null;
+  const key = `doc:${childId}`;
+  return data.mutate(
+    workspaceId,
+    data.tableDocId(workspaceId, 'explorerIcon'),
+    userId,
+    doc => {
+      if (tableRow(doc, key)) return null;
+      tableUpsert(doc, key, { id: key, icon });
+      return icon;
+    },
+    { create: true }
+  );
+}

@@ -38,6 +38,14 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
     // for an employee page, the employee ID
     eclipsesKind: f.string().optional(),
     eclipsesEmployeeId: f.string().optional(),
+    // EclipSes: on a 'pendencias' page, the board's field configuration
+    // (JSON: which columns show at the top of a ticket, are asked on create,
+    // are required, and their order) — components/eclipses/pendencias
+    eclipsesPendencyConfig: f.string().optional(),
+    // EclipSes: default icon of the sub-pages created inside this page (JSON
+    // of the same IconData the explorerIcon table stores) —
+    // components/eclipses/sidebar-config/child-icon.tsx
+    eclipsesChildIcon: f.string().optional(),
   }),
   docCustomPropertyInfo: {
     id: f.string().primaryKey().optional().default(nanoid),
@@ -153,6 +161,10 @@ export const AFFiNE_WORKSPACE_DB_SCHEMA = {
     userId: f.string().optional(),
     assignedAt: f.number().optional(),
     assignedBy: f.string().optional(),
+    // EclipSes: "Voltar para" of the row (a person, like the responsible);
+    // the name is also written to the "Voltar para" cell
+    returnToEmployeeId: f.string().optional(),
+    returnToUserId: f.string().optional(),
   },
   explorerIcon: {
     /**

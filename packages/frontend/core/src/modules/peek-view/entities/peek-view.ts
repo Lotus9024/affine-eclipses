@@ -227,8 +227,17 @@ function resolvePeekInfoFromPeekTarget(
 export type PeekViewAnimation = 'fade' | 'fadeBottom' | 'zoom' | 'none';
 export type PeekViewMode = 'full' | 'fit' | 'max';
 
+// EclipSes: tipos de peek que abrem "por cima" de um peek de documento e, ao
+// fechar, devolvem a tela para ele.
+const STACKABLE_OVER_DOC = new Set<ActivePeekView['info']['type']>([
+  'image',
+  'image-list',
+]);
+
 export class PeekViewEntity extends Entity {
   private readonly _active$ = new LiveData<ActivePeekView | null>(null);
+  // EclipSes: peek de documento que estava aberto antes de uma imagem.
+  private _previous: ActivePeekView | null = null;
   private readonly _show$ = new LiveData<{
     animation: boolean;
     value: boolean;
@@ -268,11 +277,27 @@ export class PeekViewEntity extends Entity {
     }
 
     const active = this._active$.value;
+    const activeShown = !!this.show$.value?.value;
 
-    // if there is an active peek view and it is a doc peek view, we will navigate it first
-    if (active?.info.type === 'doc' && this.show$.value?.value) {
-      // TODO(@pengx17): scroll to the viewing position?
-      this.workbenchService.workbench.openDoc(active.info.docRef);
+    // EclipSes: uma imagem aberta de dentro de um peek de documento (ex.: um
+    // ticket aberto pelo painel de Pendências) abre por cima dele, sem navegar
+    // a aba principal para o documento. Ao fechar a imagem, o peek do
+    // documento volta (ver close()).
+    if (
+      active?.info.type === 'doc' &&
+      activeShown &&
+      STACKABLE_OVER_DOC.has(resolvedInfo.type)
+    ) {
+      this._previous = active;
+    } else {
+      // EclipSes: qualquer outro peek substitui a pilha.
+      this._previous = null;
+
+      // if there is an active peek view and it is a doc peek view, we will navigate it first
+      if (active?.info.type === 'doc' && activeShown) {
+        // TODO(@pengx17): scroll to the viewing position?
+        this.workbenchService.workbench.openDoc(active.info.docRef);
+      }
     }
 
     this._active$.next({ target, info: resolvedInfo });
@@ -302,9 +327,31 @@ export class PeekViewEntity extends Entity {
   };
 
   close = (animation = true) => {
+    // EclipSes: fechar uma imagem aberta por cima de um peek de documento
+    // volta para esse documento (mesmo docRef) em vez de fechar tudo.
+    const previous = this._previous;
+    this._previous = null;
+    const active = this._active$.value;
+    if (
+      previous &&
+      active &&
+      STACKABLE_OVER_DOC.has(active.info.type) &&
+      this._show$.value.value
+    ) {
+      this._active$.next(previous);
+      this._show$.next({ value: true, animation: false });
+      return;
+    }
     this._show$.next({
       value: false,
       animation,
     });
+  };
+
+  // EclipSes: fecha tudo, sem restaurar o peek anterior (ex.: a aba principal
+  // mudou de lugar).
+  closeAll = (animation = true) => {
+    this._previous = null;
+    this.close(animation);
   };
 }

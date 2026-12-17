@@ -1,9 +1,14 @@
 // EclipSes: panel of a "Pendências" page — tabs (mine, each employee of the
-// brand, unclaimed) with a board grouped by Status, built from the page's own
-// database. Who handles each row lives in `pendencyAssignments`; the name is
-// also written to the row's "Responsável" cell. AI employees are listed like
-// the others (with an "IA" tag). Every new pendência gets its own ticket page
-// (kind 'pendencia'), linked through the row title.
+// brand, unclaimed, sent) with a board grouped by Status, built from the page's
+// own database. Who handles each row lives in `pendencyAssignments`; the name
+// is also written to the row's "Responsável" cell (pendency-people.tsx). AI
+// employees are listed like the others (with an "IA" tag). Every new pendência
+// gets its own ticket page (kind 'pendencia'), linked through the row title;
+// its description is written as the page content. The fields (top of a ticket
+// page, asked on create, required, order) are configured with the gear button
+// (pendency-config-dialog.tsx); the chosen tab survives remounts. A card
+// shows its "Voltar para" person (pendencyAssignments.returnTo*) as a small
+// avatar. The header shows the page's work folder (WorkFolderPicker).
 import {
   Button,
   IconButton,
@@ -13,13 +18,8 @@ import {
   MenuSub,
   useConfirmModal,
 } from '@affine/component';
-import { AuthService } from '@affine/core/modules/cloud';
+import { type Employee, WorkspaceDBService } from '@affine/core/modules/db';
 import { DocsService } from '@affine/core/modules/doc';
-import {
-  type Employee,
-  type PendencyAssignment,
-  WorkspaceDBService,
-} from '@affine/core/modules/db';
 import { PeekViewService } from '@affine/core/modules/peek-view';
 import type { Store } from '@blocksuite/affine/store';
 import {
@@ -30,65 +30,56 @@ import {
   FlashPanelIcon,
   HandIcon,
   InboxIcon,
-  MemberIcon,
   MoreHorizontalIcon,
   PlusIcon,
   ProgressIcon,
   SendIcon,
+  SettingsIcon,
   TagIcon,
+  UndoIcon,
   UserIcon,
 } from '@blocksuite/icons/rc';
-import { LiveData, useLiveData, useService } from '@toeverything/infra';
+import { useLiveData, useService } from '@toeverything/infra';
 import clsx from 'clsx';
 import {
   type DragEvent,
-  type MouseEvent,
   memo,
+  type MouseEvent,
   type ReactNode,
   useCallback,
   useMemo,
   useState,
 } from 'react';
 
-import { useSidebarPlace } from '../employees/employees-panel';
-import { AiBadge, useWorkspaceMembers } from '../employees/employees-shared';
-import { useEmployees, useViewer } from '../employees/use-employees';
+import { AiBadge } from '../employees/employees-shared';
+import { WorkFolderPicker } from '../employees/work-folder';
+import { applyChildIcon } from '../sidebar-config/child-icon';
 import { PendenciaDialog } from './pendencia-dialog';
 import * as styles from './pendencias-panel.css';
+import { resolveFields, usePendencyConfig } from './pendency-config';
+import { PendencyConfigDialog } from './pendency-config-dialog';
+import { writeMarkdownBlocks } from './pendency-markdown';
 import {
+  type Manager,
+  type Owner,
+  OwnerAvatar,
+  ownerName,
+  PeopleMenuItems,
+  PersonAvatar,
+  type Target,
+  usePendencyPeople,
+} from './pendency-people';
+import {
+  createPendencyBase,
   isResolved,
   openRowDetail,
   type PendencyBoard,
   type PendencyRow,
-  sameName,
   type SelectOption,
   usePendencyBoard,
 } from './use-pendencias';
 
-const CLEAR = null as unknown as string;
 const NO_STATUS = '__none__';
-
-type Owner =
-  | { kind: 'employee'; employee: Employee }
-  | { kind: 'user'; userId: string; name: string }
-  | { kind: 'text'; name: string };
-
-/** an owner or admin of the workspace: anyone can send them a pendência */
-type Manager = { id: string; name: string; avatar?: string | null };
-
-type Target = { employee: Employee } | { user: Manager } | { me: true } | null;
-
-const ownerName = (owner: Owner) =>
-  owner.kind === 'employee' ? owner.employee.name : owner.name;
-
-const Avatar = ({ employee }: { employee: Employee }) =>
-  employee.photo ? (
-    <img className={styles.avatar} src={employee.photo} alt="" />
-  ) : (
-    <span className={styles.avatar}>
-      {employee.name.trim().charAt(0).toUpperCase()}
-    </span>
-  );
 
 const Tag = ({ option, icon }: { option?: SelectOption; icon?: ReactNode }) =>
   option ? (
@@ -98,27 +89,31 @@ const Tag = ({ option, icon }: { option?: SelectOption; icon?: ReactNode }) =>
     </span>
   ) : null;
 
-const useAssignments = (docId: string) => {
-  const dbService = useService(WorkspaceDBService);
-  const rows = useLiveData(
-    useMemo(
-      () =>
-        LiveData.from(
-          dbService.db.pendencyAssignments.find$() as Parameters<
-            typeof LiveData.from
-          >[0],
-          [] as PendencyAssignment[]
-        ),
-      [dbService]
-    )
-  ) as PendencyAssignment[] | null;
-  return useMemo(() => {
-    const map = new Map<string, PendencyAssignment>();
-    for (const row of rows ?? []) {
-      if (row && row.docId === docId) map.set(row.rowId, row);
-    }
-    return map;
-  }, [rows, docId]);
+/** EclipSes: the chosen tab of each pendências page survives remounts */
+const tabStorageKey = (docId: string) => `eclipses:pendencias-tab:${docId}`;
+const readTab = (docId: string) => {
+  try {
+    return sessionStorage.getItem(tabStorageKey(docId)) || 'mine';
+  } catch {
+    return 'mine';
+  }
+};
+const usePersistedTab = (docId: string) => {
+  const [state, setState] = useState(() => ({ docId, key: readTab(docId) }));
+  // another page in the same panel instance reads its own tab
+  const key = state.docId === docId ? state.key : readTab(docId);
+  const setKey = useCallback(
+    (next: string) => {
+      setState({ docId, key: next });
+      try {
+        sessionStorage.setItem(tabStorageKey(docId), next);
+      } catch {
+        // private mode: the tab just does not persist
+      }
+    },
+    [docId]
+  );
+  return [key, setKey] as const;
 };
 
 /** EclipSes: a row linked to its ticket page shows the page title */
@@ -127,7 +122,7 @@ const RowTitle = ({ title, docId }: { title: string; docId?: string }) => {
   const doc = useLiveData(docId ? docs.list.doc$(docId) : null);
   const docTitle = useLiveData(doc ? doc.title$ : null);
   const text = (docTitle || title).trim();
-  return <>{text || 'Sem título'}</>;
+  return text || 'Sem título';
 };
 
 export const PendenciasPanel = ({
@@ -137,100 +132,58 @@ export const PendenciasPanel = ({
   docId: string;
   doc?: Store | null;
 }) => {
-  const { board, setStatus, setResponsibleText, createRow, deleteRow } =
-    usePendencyBoard(doc);
+  const {
+    board,
+    setStatus,
+    setResponsibleText,
+    setReturnToText,
+    createRow,
+    deleteRow,
+    addColumn,
+    setColumnOptions,
+  } = usePendencyBoard(doc);
   const docsService = useService(DocsService);
   const { openConfirmModal } = useConfirmModal();
   const [creating, setCreating] = useState(false);
-  const { employees } = useEmployees();
-  const { userId, isManager } = useViewer();
-  const account = useLiveData(useService(AuthService).session.account$);
+  const [configuring, setConfiguring] = useState(false);
   const dbService = useService(WorkspaceDBService);
   const peekView = useService(PeekViewService).peekView;
-  const sidebarPlace = useSidebarPlace();
-  const assignments = useAssignments(docId);
+  const people = usePendencyPeople(docId);
+  const {
+    userId,
+    isManager,
+    account,
+    team,
+    managers,
+    assignments,
+    meOption,
+    ownerOf,
+    returnToOf,
+    isMine,
+  } = people;
+  const { config, save: saveConfig } = usePendencyConfig(docId);
+  const fields = useMemo(
+    () => (board ? resolveFields(board.columns, config) : []),
+    [board, config]
+  );
   const readonly = !doc || doc.readonly;
-
-  const brand = useMemo(
-    () => sidebarPlace(docId).brand,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sidebarPlace, docId, employees.length]
-  );
-  const team = useMemo(
-    () => (brand ? employees.filter(e => e.brand === brand) : []),
-    [brand, employees]
-  );
-  const myEmployee = useMemo(
-    () => (userId ? team.find(e => e.userId === userId) : undefined),
-    [team, userId]
-  );
-  const myName = myEmployee?.name || account?.label || 'Eu';
-  const { members } = useWorkspaceMembers();
-  // owners and admins who are not an employee of this brand (the viewer goes
-  // through "Eu")
-  const managers = useMemo<Manager[]>(
-    () =>
-      members
-        .filter(
-          m =>
-            /^(owner|admin)$/i.test(String(m.permission ?? m.role ?? '')) &&
-            m.id !== userId &&
-            !team.some(e => e.userId === m.id)
-        )
-        .map(m => ({
-          id: m.id,
-          name: m.name || m.email || 'Gerência',
-          avatar: m.avatarUrl,
-        })),
-    [members, team, userId]
-  );
-
-  const ownerOf = useCallback(
-    (row: PendencyRow): Owner | null => {
-      const assigned = assignments.get(row.id);
-      if (assigned?.employeeId) {
-        const employee = employees.find(e => e.id === assigned.employeeId);
-        if (employee) return { kind: 'employee', employee };
-      }
-      if (assigned?.userId) {
-        return {
-          kind: 'user',
-          userId: assigned.userId,
-          name: row.responsibleText || 'Gerência',
-        };
-      }
-      if (!row.responsibleText) return null;
-      const byName = team.find(e => sameName(e.name, row.responsibleText));
-      if (byName) return { kind: 'employee', employee: byName };
-      return { kind: 'text', name: row.responsibleText };
-    },
-    [assignments, employees, team]
-  );
-
-  const isMine = useCallback(
-    (owner: Owner | null) => {
-      if (!owner || !userId) return false;
-      if (owner.kind === 'employee') return owner.employee.userId === userId;
-      if (owner.kind === 'user') return owner.userId === userId;
-      return sameName(owner.name, account?.label);
-    },
-    [account?.label, userId]
-  );
 
   const rows = useMemo(
     () =>
       (board?.rows ?? []).map(row => ({
         row,
-        owner: ownerOf(row),
+        owner: ownerOf(row.id, row.responsibleText),
+        returnTo: returnToOf(row.id, row.returnToText),
         sentByMe: !!userId && assignments.get(row.id)?.assignedBy === userId,
         resolved: isResolved(
           board?.statusOptions.find(o => o.id === row.statusId)
         ),
       })),
-    [assignments, board, ownerOf, userId]
+    [assignments, board, ownerOf, returnToOf, userId]
   );
 
   type TabKey = string;
+  const accountAvatar = account?.avatar;
   const tabs = useMemo(() => {
     const open = (list: typeof rows) => list.filter(r => !r.resolved).length;
     const mine = rows.filter(r => isMine(r.owner));
@@ -248,8 +201,8 @@ export const PendenciasPanel = ({
       {
         key: 'mine',
         label: 'Minhas pendências',
-        icon: account?.avatar ? (
-          <img className={styles.avatar} src={account.avatar} alt="" />
+        icon: accountAvatar ? (
+          <img className={styles.avatar} src={accountAvatar} alt="" />
         ) : (
           <AccountIcon className={styles.tabIcon} />
         ),
@@ -293,65 +246,21 @@ export const PendenciasPanel = ({
         showOwner: true,
       });
     }
-    if (isManager) {
-      const shown = new Set(list.flatMap(t => t.items.map(r => r.row.id)));
-      const others = rows.filter(r => r.owner && !shown.has(r.row.id));
-      if (others.length) {
-        list.push({
-          key: 'others',
-          label: 'Outros responsáveis',
-          icon: <MemberIcon className={styles.tabIcon} />,
-          items: others,
-          count: 0,
-          showOwner: true,
-        });
-      }
-    }
+    // EclipSes: no "Outros responsáveis" tab — every person is already a tab
+    // or in the "Enviar para" list
     for (const t of list) t.count = open(t.items);
     return list;
-  }, [account?.avatar, isManager, isMine, rows, team, userId]);
+  }, [accountAvatar, isManager, isMine, rows, team, userId]);
 
-  const [tabKey, setTabKey] = useState<TabKey>('mine');
+  const [tabKey, setTabKey] = usePersistedTab(docId);
   const current = tabs.find(t => t.key === tabKey) ?? tabs[0];
 
   const assign = useCallback(
     (row: PendencyRow, target: Target) => {
       if (readonly) return;
-      const table = dbService.db.pendencyAssignments;
-      const id = `${docId}:${row.id}`;
-      if (!target) {
-        if (table.get(id)) table.delete(id);
-        setResponsibleText(row.id, '');
-        return;
-      }
-      if ('user' in target) {
-        const patch = {
-          docId,
-          rowId: row.id,
-          employeeId: CLEAR,
-          userId: target.user.id,
-          assignedAt: Date.now(),
-          assignedBy: userId ?? CLEAR,
-        };
-        if (table.get(id)) table.update(id, patch);
-        else table.create({ id, ...patch });
-        setResponsibleText(row.id, target.user.name);
-        return;
-      }
-      const employee = 'employee' in target ? target.employee : myEmployee;
-      const patch = {
-        docId,
-        rowId: row.id,
-        employeeId: employee?.id ?? CLEAR,
-        userId: (employee ? employee.userId : userId) ?? CLEAR,
-        assignedAt: Date.now(),
-        assignedBy: userId ?? CLEAR,
-      };
-      if (table.get(id)) table.update(id, patch);
-      else table.create({ id, ...patch });
-      setResponsibleText(row.id, employee ? employee.name : myName);
+      people.assign(row.id, target, setResponsibleText);
     },
-    [dbService, docId, myEmployee, myName, readonly, setResponsibleText, userId]
+    [people, readonly, setResponsibleText]
   );
 
   const open = useCallback(
@@ -416,12 +325,21 @@ export const PendenciasPanel = ({
     [dbService, deleteRow, docId, docsService, openConfirmModal, readonly]
   );
 
-  /** a new page for a pendência, marked as its ticket page */
+  /**
+   * a new page for a pendência, marked as its ticket page; the description
+   * (simple markdown) becomes its content
+   */
   const createTicketPage = useCallback(
-    (title: string) => {
+    (title: string, description?: string) => {
       const record = docsService.createDoc({
         title: title.trim(),
         primaryMode: 'page',
+        docProps: description?.trim()
+          ? {
+              onStoreLoad: (store, { noteId, paragraphId }) =>
+                writeMarkdownBlocks(store, noteId, description, paragraphId),
+            }
+          : undefined,
       });
       const props = dbService.db.docProperties;
       if (props.get(record.id)) {
@@ -429,31 +347,40 @@ export const PendenciasPanel = ({
       } else {
         props.create({ id: record.id, eclipsesKind: 'pendencia' });
       }
+      // EclipSes: default sub-page icon of the pendências page
+      applyChildIcon(dbService.db, docId, record.id);
       return record.id;
     },
-    [dbService, docsService]
+    [dbService, docId, docsService]
   );
 
-  const newAssignee = useMemo((): {
-    name: string;
-    target: Target;
-  } | null => {
-    if (current.key === 'mine') return { name: 'você', target: { me: true } };
-    if (current.employee) {
-      return {
-        name: current.employee.name,
-        target: { employee: current.employee },
-      };
-    }
-    return null;
+  /** who a new pendência goes to: the open tab's person, or the viewer */
+  const newAssignee = useMemo((): Target => {
+    if (current.employee) return { employee: current.employee };
+    return { me: true };
   }, [current]);
 
   if (!board) {
     return (
       <div className={styles.container}>
         <div className={styles.root} data-eclipses-pendencias-panel>
+          <WorkFolderPicker docId={docId} />
           <div className={styles.empty}>
-            Esta página ainda não tem uma base com a coluna Status.
+            Esta página ainda não tem uma base de pendências (uma base com a
+            coluna Status).
+            {readonly || !doc ? null : (
+              <div style={{ marginTop: 12 }}>
+                <Button
+                  variant="primary"
+                  prefix={<PlusIcon />}
+                  onClick={() => {
+                    createPendencyBase(doc);
+                  }}
+                >
+                  Criar base de pendências
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -466,6 +393,7 @@ export const PendenciasPanel = ({
         board.databaseId
       )}"]{display:none !important}`}</style>
       <div className={styles.root} data-eclipses-pendencias-panel>
+        <WorkFolderPicker docId={docId} />
         <div className={styles.header}>
           <div className={clsx(styles.tabs, styles.headerTabs)} role="tablist">
             {tabs.map(t => (
@@ -477,7 +405,7 @@ export const PendenciasPanel = ({
                 data-active={t.key === current.key}
                 onClick={() => setTabKey(t.key)}
               >
-                {t.employee ? <Avatar employee={t.employee} /> : t.icon}
+                {t.employee ? <PersonAvatar employee={t.employee} /> : t.icon}
                 {t.label}
                 {t.employee?.ai ? <AiBadge /> : null}
                 {t.count ? (
@@ -487,14 +415,22 @@ export const PendenciasPanel = ({
             ))}
           </div>
           {readonly ? null : (
-            <Button
-              variant="primary"
-              className={styles.newButton}
-              prefix={<PlusIcon />}
-              onClick={() => setCreating(true)}
-            >
-              Nova pendência
-            </Button>
+            <div className={styles.headerActions}>
+              <IconButton
+                size="20"
+                tooltip="Configurar pendências"
+                onClick={() => setConfiguring(true)}
+              >
+                <SettingsIcon />
+              </IconButton>
+              <Button
+                variant="primary"
+                prefix={<PlusIcon />}
+                onClick={() => setCreating(true)}
+              >
+                Nova pendência
+              </Button>
+            </div>
           )}
         </div>
 
@@ -507,7 +443,7 @@ export const PendenciasPanel = ({
           readonly={readonly}
           team={team}
           managers={managers}
-          meOption={isManager && !myEmployee}
+          meOption={meOption}
           isMine={isMine}
           onOpen={open}
           onAssign={assign}
@@ -518,22 +454,57 @@ export const PendenciasPanel = ({
         <PendenciaDialog
           open={creating}
           board={board}
-          assignee={newAssignee?.name}
+          fields={fields}
+          people={people}
+          defaultAssignee={newAssignee}
           onClose={() => setCreating(false)}
           onCreate={draft => {
             setCreating(false);
             // every new pendência gets its own ticket page
-            const pageId = createTicketPage(draft.title);
+            const pageId = createTicketPage(draft.title, draft.description);
             const rowId = createRow({ ...draft, docRefId: pageId });
             if (!rowId) {
               docsService.list.doc$(pageId).value?.moveToTrash();
               return;
             }
             const row = { id: rowId, docRefId: pageId } as PendencyRow;
-            if (newAssignee) assign(row, newAssignee.target);
+            assign(row, draft.assignee);
+            if (draft.returnTo) {
+              people.setReturnTo(rowId, draft.returnTo, setReturnToText);
+            }
             open(row);
           }}
         />
+
+        {configuring ? (
+          <PendencyConfigDialog
+            open={configuring}
+            board={board}
+            fields={fields}
+            saved={!!config}
+            onClose={() => setConfiguring(false)}
+            onSave={(next, columnOps) => {
+              // new columns first: the configuration refers to their ids
+              const ids = new Map<string, string>();
+              for (const add of columnOps.added) {
+                const id = addColumn(add.type, add.name);
+                if (!id) continue;
+                ids.set(add.tempId, id);
+                if (add.options?.length) setColumnOptions(id, add.options);
+              }
+              for (const [columnId, options] of columnOps.options) {
+                setColumnOptions(columnId, options);
+              }
+              saveConfig({
+                version: 1,
+                fields: next.fields
+                  .map(f => ({ ...f, id: ids.get(f.id) ?? f.id }))
+                  .filter(f => !f.id.startsWith('new:')),
+              });
+              setConfiguring(false);
+            }}
+          />
+        ) : null}
       </div>
     </div>
   );
@@ -542,6 +513,8 @@ export const PendenciasPanel = ({
 type Item = {
   row: PendencyRow;
   owner: Owner | null;
+  /** EclipSes: "Voltar para" */
+  returnTo: Owner | null;
   resolved: boolean;
   sentByMe?: boolean;
 };
@@ -711,57 +684,14 @@ const Card = memo(function Card({
   const [menuOpen, setMenuOpen] = useState(false);
 
   const people = (
-    <>
-      {meOption ? (
-        <MenuItem
-          prefixIcon={<AccountIcon />}
-          selected={mine}
-          onSelect={() => onAssign(row, { me: true })}
-        >
-          Eu
-        </MenuItem>
-      ) : null}
-      {team.map(employee => (
-        <MenuItem
-          key={employee.id}
-          prefixIcon={<Avatar employee={employee} />}
-          selected={
-            owner?.kind === 'employee' && owner.employee.id === employee.id
-          }
-          onSelect={() => onAssign(row, { employee })}
-        >
-          {employee.name}
-          {employee.ai ? (
-            <>
-              {' '}
-              <AiBadge />
-            </>
-          ) : null}
-        </MenuItem>
-      ))}
-      {managers.length && (meOption || team.length) ? <MenuSeparator /> : null}
-      {managers.map(manager => (
-        <MenuItem
-          key={manager.id}
-          prefixIcon={
-            manager.avatar ? (
-              <img className={styles.avatar} src={manager.avatar} alt="" />
-            ) : (
-              <span className={styles.avatar}>
-                {manager.name.trim().charAt(0).toUpperCase()}
-              </span>
-            )
-          }
-          selected={owner?.kind === 'user' && owner.userId === manager.id}
-          onSelect={() => onAssign(row, { user: manager })}
-        >
-          {manager.name}
-        </MenuItem>
-      ))}
-      {!meOption && !team.length && !managers.length ? (
-        <MenuItem disabled>Nenhum funcionário nesta marca</MenuItem>
-      ) : null}
-    </>
+    <PeopleMenuItems
+      team={team}
+      managers={managers}
+      meOption={meOption}
+      owner={owner}
+      mine={mine}
+      onSelect={target => onAssign(row, target)}
+    />
   );
 
   return (
@@ -806,12 +736,21 @@ const Card = memo(function Card({
         ) : null}
         {showOwner && owner ? (
           <div className={styles.prop}>
-            {owner.kind === 'employee' ? (
-              <Avatar employee={owner.employee} />
-            ) : (
-              <MemberIcon className={styles.propIcon} />
-            )}
+            <OwnerAvatar owner={owner} iconClassName={styles.propIcon} />
             <span className={styles.propText}>{ownerName(owner)}</span>
+          </div>
+        ) : null}
+        {item.returnTo ? (
+          <div
+            className={styles.prop}
+            title={`Voltar para ${ownerName(item.returnTo)}`}
+          >
+            <UndoIcon className={styles.propIcon} />
+            <OwnerAvatar
+              owner={item.returnTo}
+              iconClassName={styles.propIcon}
+            />
+            <span className={styles.propText}>{ownerName(item.returnTo)}</span>
           </div>
         ) : null}
       </div>

@@ -333,3 +333,139 @@ export const chip = style({
     },
   },
 });
+
+// EclipSes: "Responsável" at the top of a ticket page
+export const topPerson = style({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 6,
+  minWidth: 0,
+});
+
+export const topEmpty = style({ color: tertiary });
+
+export const headerActions = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+  flexShrink: 0,
+  marginBottom: 5,
+});
+
+// EclipSes: settings dialog of the board
+export const configList = style({
+  display: 'flex',
+  flexDirection: 'column',
+  maxHeight: 'min(52vh, 520px)',
+  overflowY: 'auto',
+  border: `1px solid ${line}`,
+  borderRadius: 8,
+});
+
+export const configRow = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 6,
+  padding: '8px 10px',
+  selectors: {
+    '& + &': { borderTop: `1px solid ${line}` },
+  },
+});
+
+export const configHead = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  minWidth: 0,
+});
+
+export const configName = style({
+  flex: 1,
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+  fontWeight: 500,
+});
+
+export const configType = style({ color: tertiary, fontSize: 12 });
+
+export const configFlags = style({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: 12,
+  fontSize: 13,
+  color: secondary,
+});
+
+export const configFlag = style({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 4,
+  cursor: 'pointer',
+  selectors: { '&[data-disabled="true"]': { cursor: 'default', opacity: 0.6 } },
+});
+
+export const configOptions = style({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: 6,
+});
+
+export const configOption = style({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 2,
+  height: 24,
+  padding: '0 2px 0 6px',
+  borderRadius: 4,
+  fontSize: 13,
+});
+
+export const configOptionInput = style({
+  width: 'auto',
+  minWidth: 40,
+  maxWidth: 160,
+  border: 'none',
+  background: 'transparent',
+  font: 'inherit',
+  color: 'inherit',
+  outline: 'none',
+});
+
+export const configNew = style({
+  display: 'flex',
+  gap: 8,
+  alignItems: 'center',
+});
+
+export const textarea = style({
+  width: '100%',
+  minHeight: 140,
+  padding: '8px 10px',
+  border: `1px solid ${line}`,
+  borderRadius: 8,
+  background: 'transparent',
+  color: cssVarV2('text/primary'),
+  font: 'inherit',
+  fontSize: 14,
+  lineHeight: 1.5,
+  resize: 'vertical',
+  outline: 'none',
+  boxSizing: 'border-box',
+  selectors: {
+    '&:focus': { borderColor: cssVarV2('button/primary') },
+  },
+});
+
+export const dialogBody = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 12,
+  maxHeight: 'min(70vh, 720px)',
+  overflowY: 'auto',
+  paddingRight: 4,
+});
+
+export const required = style({ color: cssVarV2('status/error') });

@@ -541,6 +541,35 @@ export const CommentEditor = forwardRef<CommentEditorRef, CommentEditorProps>(
       [focusEditor]
     );
 
+    // EclipSes: copiar texto selecionado num comentário (somente leitura).
+    // O editor de preview registra o ReadOnlyClipboard do blocksuite, que no
+    // evento "copy" chama preventDefault e copia a TextSelection do editor.
+    // Só que essa TextSelection nunca é criada aqui: o RangeBinding só
+    // sincroniza a seleção nativa quando o document.activeElement está dentro
+    // do editor-host (isActiveInEditor), e o texto readonly não recebe foco.
+    // Resultado: o Ctrl+C / "Copiar" do menu não copiava nada. Aqui a cópia é
+    // resolvida antes, com a seleção nativa, e o evento não chega ao blocksuite.
+    const containerRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      const container = containerRef.current;
+      if (!readonly || !container) return;
+      const onCopy = (e: ClipboardEvent) => {
+        const selection = document.getSelection();
+        if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+          return;
+        }
+        const range = selection.getRangeAt(0);
+        if (!container.contains(range.commonAncestorContainer)) return;
+        const text = selection.toString();
+        if (!text || !e.clipboardData) return;
+        e.clipboardData.setData('text/plain', text);
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      container.addEventListener('copy', onCopy);
+      return () => container.removeEventListener('copy', onCopy);
+    }, [readonly]);
+
     useEffect(() => {
       return () => {
         // Cleanup any remaining local URLs on unmount
@@ -552,6 +581,7 @@ export const CommentEditor = forwardRef<CommentEditorRef, CommentEditorProps>(
 
     return (
       <div
+        ref={containerRef}
         onClick={readonly ? undefined : handleClickEditor}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}

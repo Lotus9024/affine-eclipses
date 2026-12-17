@@ -138,6 +138,8 @@ export function createNewDocMenuGroup(
         const docName = query;
         const newDoc = createDefaultDoc(doc.workspace, {
           title: docName,
+          // EclipSes: gives it the parent's sub-page icon
+          parentId: doc.id,
         });
         insertLinkedNode({
           inlineEditor,

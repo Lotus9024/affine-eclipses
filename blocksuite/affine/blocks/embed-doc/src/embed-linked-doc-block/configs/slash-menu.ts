@@ -25,7 +25,10 @@ const linkedDocSlashMenuConfig: SlashMenuConfig = {
       when: ({ model }) =>
         model.store.schema.flavourSchemaMap.has('affine:embed-linked-doc'),
       action: ({ std, model }) => {
-        const newDoc = createDefaultDoc(std.host.store.workspace);
+        // EclipSes: parentId gives it the parent's sub-page icon
+        const newDoc = createDefaultDoc(std.host.store.workspace, {
+          parentId: std.host.store.id,
+        });
         insertContent(std, model, REFERENCE_NODE, {
           reference: {
             type: 'LinkedPage',

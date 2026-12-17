@@ -1,5 +1,6 @@
 // EclipSes: panel of the brand's "Funcionários" page — register employees and
-// show one block per employee (clock, hours, agenda, shift).
+// show one block per employee (clock, hours, agenda, shift). EclipSes: the
+// work folder (brand) is shown and chosen at the top (WorkFolderPicker).
 import {
   Button,
   IconButton,
@@ -29,7 +30,7 @@ import {
 import { useCallback, useMemo, useState } from 'react';
 
 import { useMediaLibrary } from '../use-media-library';
-import { EmployeeBlock } from './employee-block';
+import { EmployeeBlock, useNow } from './employee-block';
 import * as styles from './employee-block.css';
 import {
   type EmployeeForm,
@@ -43,8 +44,8 @@ import {
   DEFAULT_CYCLE_START,
   DEFAULT_WORK_DAYS,
 } from './model';
-import { useNow } from './employee-block';
 import { useEmployees, useSetPageKind, useViewer } from './use-employees';
+import { useWorkFolder, WorkFolderPicker } from './work-folder';
 
 /** Sidebar placement of a page: its link node and the brand (top folder) */
 export const useSidebarPlace = () => {
@@ -85,11 +86,19 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
   const [cycleOffset, setCycleOffset] = useState(0);
   const now = useNow();
 
-  const brand = useMemo(
-    () => sidebarPlace(docId).brand,
-    // recomputed when the list changes (cheap)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sidebarPlace, docId, employees.length]
+  // EclipSes: the brand is the page's work folder (live: follows a move)
+  const { brand } = useWorkFolder(docId);
+
+  /** EclipSes: the employees registered here get the new folder's brand */
+  const moveEmployees = useCallback(
+    (next: string) => {
+      for (const employee of employees) {
+        if (employee.listPageId === docId && employee.brand !== next) {
+          update(employee.id, { brand: next });
+        }
+      }
+    },
+    [docId, employees, update]
   );
 
   const list = useMemo(() => {
@@ -234,6 +243,11 @@ export const EmployeesPanel = ({ docId }: { docId: string }) => {
   return (
     <div className={styles.container}>
       <div className={styles.root} data-eclipses-employees-panel>
+        <WorkFolderPicker
+          docId={docId}
+          onMoved={moveEmployees}
+          movedNote="Os funcionários cadastrados aqui passam a ser desta pasta."
+        />
         <div className={styles.toolbar}>
           {list.length ? (
             <div className={styles.cycleNav}>

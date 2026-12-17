@@ -144,6 +144,8 @@ export const textAction = style({
 export const body = style({
   marginLeft: 32,
   minWidth: 0,
+  // EclipSes: o texto do comentário pode ser selecionado e copiado
+  userSelect: 'text',
 });
 
 export const quote = style({

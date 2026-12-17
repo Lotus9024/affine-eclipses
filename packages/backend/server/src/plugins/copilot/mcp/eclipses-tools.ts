@@ -16,6 +16,7 @@ import {
   applyRawOperation,
   docToJSON,
   type JsonValue,
+  parseChildIcon,
   type RawPatchOperation,
   tableDelete,
   tableRow,
@@ -39,7 +40,9 @@ type Args = Record<string, unknown>;
 type FolderRow = {
   id: string;
   parentId?: string | null;
-  type: 'folder' | 'doc' | 'tag' | 'collection';
+  // EclipSes: 'divider' is a line between top-level folders and
+  // 'sidebar-layout' the marker that dividers are stored (sidebar config mode)
+  type: 'folder' | 'doc' | 'tag' | 'collection' | 'divider' | 'sidebar-layout';
   data: string;
   index: string;
 };
@@ -323,7 +326,7 @@ export function buildEclipsesTools(
   define(
     'get_workspace_structure',
     'Get Workspace Structure',
-    'Returns the workspace name, the sidebar tree (folders with their order, nested folders and the documents, tags or collections linked in each one), every icon that was set, the tags and the documents with their title, tags and trash state. Start here to learn the IDs used by the other tools.',
+    'Returns the workspace name, the sidebar tree (folders with their order, nested folders and the documents, tags or collections linked in each one, plus the lines between top-level folders as type "divider"), every icon that was set (and, as "child_icon", the default icon of the sub-pages of a page — set_child_icon), the tags and the documents with their title, tags and trash state. Start here to learn the IDs used by the other tools.',
     {},
     [],
     async () => {
@@ -343,32 +346,50 @@ export function buildEclipsesTools(
         ])
       );
       const rows = await loadFolders();
+      // EclipSes: default sub-page icon of each page (set_child_icon)
+      const childIcons = new Map<string, unknown>();
+      for (const row of tableRows(
+        await data.loadOrEmpty(workspaceId, propertiesDoc)
+      )) {
+        const icon = parseChildIcon(row.eclipsesChildIcon);
+        if (icon) childIcons.set(String(row.id), describeIcon(icon));
+      }
 
       const build = (parentId: string | null): unknown[] =>
         rows
-          .filter(row => (row.parentId ?? null) === parentId)
+          .filter(
+            row =>
+              (row.parentId ?? null) === parentId &&
+              row.type !== 'sidebar-layout'
+          )
           .sort(byIndex)
           .map(row =>
-            row.type === 'folder'
-              ? {
-                  node_id: row.id,
-                  type: 'folder',
-                  name: row.data,
-                  icon: icons.get(`folder:${row.id}`),
-                  children: build(row.id),
-                }
-              : {
-                  node_id: row.id,
-                  type: row.type,
-                  target_id: row.data,
-                  name:
-                    row.type === 'doc'
-                      ? titles.get(row.data)
-                      : row.type === 'tag'
-                        ? tagNames.get(row.data)
-                        : undefined,
-                  icon: icons.get(`${row.type}:${row.data}`),
-                }
+            // EclipSes: a line between top-level folders (sidebar config mode)
+            row.type === 'divider'
+              ? { node_id: row.id, type: 'divider' }
+              : row.type === 'folder'
+                ? {
+                    node_id: row.id,
+                    type: 'folder',
+                    name: row.data,
+                    icon: icons.get(`folder:${row.id}`),
+                    children: build(row.id),
+                  }
+                : {
+                    node_id: row.id,
+                    type: row.type,
+                    target_id: row.data,
+                    name:
+                      row.type === 'doc'
+                        ? titles.get(row.data)
+                        : row.type === 'tag'
+                          ? tagNames.get(row.data)
+                          : undefined,
+                    icon: icons.get(`${row.type}:${row.data}`),
+                    ...(row.type === 'doc' && childIcons.has(row.data)
+                      ? { child_icon: childIcons.get(row.data) }
+                      : {}),
+                  }
           );
 
       return {
@@ -386,6 +407,9 @@ export function buildEclipsesTools(
           tags: p.tags ?? [],
           trash: p.trash === true,
           icon: icons.get(`doc:${p.id}`),
+          ...(childIcons.has(String(p.id))
+            ? { child_icon: childIcons.get(String(p.id)) }
+            : {}),
         })),
       };
     }
@@ -623,8 +647,12 @@ export function buildEclipsesTools(
             seen.add(cursor);
             cursor = rows.find(row => row.id === cursor)?.parentId ?? null;
           }
-        } else if (node.type !== 'folder') {
+        } else if (node.type !== 'folder' && node.type !== 'divider') {
           throw new Error('Only folders can be at the top level');
+        }
+        // EclipSes: dividers only live at the top level
+        if (parentId && node.type === 'divider') {
+          throw new Error('A divider can only be at the top level');
         }
         const siblings = rows.filter(
           row => (row.parentId ?? null) === parentId && row.id !== id
@@ -761,6 +789,60 @@ export function buildEclipsesTools(
       return { success: true, icon: describeIcon(icon) ?? null };
     },
     'write'
+  );
+
+  // EclipSes: default icon of the sub-pages of a page (the app sets it in the
+  // sidebar configuration mode, "⋯" > "Ícone das subpáginas")
+  const childIconOf = async (docId: string) =>
+    parseChildIcon(
+      tableRow(await data.loadOrEmpty(workspaceId, propertiesDoc), docId)
+        ?.eclipsesChildIcon
+    );
+
+  define(
+    'get_child_icon',
+    'Get Default Sub-page Icon',
+    'Returns the default icon of the sub-pages of a page: the icon every new sub-page created inside it gets (sidebar "+", "Add linked page", "/" New Doc, "@" create, a ticket of a pendências page). null when none is set. get_workspace_structure also shows it as "child_icon".',
+    { doc_id: { type: 'string' } },
+    ['doc_id'],
+    async args => {
+      const docId = String(str(args, 'doc_id'));
+      const icon = await childIconOf(docId);
+      return {
+        doc_id: docId,
+        child_icon: icon,
+      };
+    }
+  );
+
+  define(
+    'set_child_icon',
+    'Set or Remove Default Sub-page Icon',
+    'Sets (or removes, with icon null) the default icon of the sub-pages of a page. From then on every sub-page created inside that page gets this icon (pages that already have an icon keep theirs; existing sub-pages are not changed). Same icon formats as set_icon. Owners and admins only.',
+    {
+      doc_id: { type: 'string', description: 'ID of the parent page.' },
+      icon: iconSchema,
+    },
+    ['doc_id'],
+    async args => {
+      const docId = String(str(args, 'doc_id'));
+      const root = await data.loadOrEmpty(workspaceId, workspaceId);
+      pageOf(root, docId);
+      const icon = normalizeIcon(args.icon);
+      await data.mutate(
+        workspaceId,
+        propertiesDoc,
+        userId,
+        doc =>
+          tableUpsert(doc, docId, {
+            id: docId,
+            eclipsesChildIcon: icon ? JSON.stringify(icon) : null,
+          }),
+        { create: true }
+      );
+      return { success: true, child_icon: describeIcon(icon) ?? null };
+    },
+    'admin'
   );
 
   // ---------------------------------------------------------------- tags ---

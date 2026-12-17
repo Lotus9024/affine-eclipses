@@ -5,6 +5,10 @@ import {
   PropertyName,
 } from '@affine/component';
 import { AffinePageReference } from '@affine/core/components/affine/reference-link';
+import {
+  PendencyResponsibleValue,
+  usePendencyTop,
+} from '@affine/core/components/eclipses/pendencias/pendency-top';
 import { DocService } from '@affine/core/modules/doc';
 import { TemplateDocService } from '@affine/core/modules/template-doc';
 import { useI18n } from '@affine/i18n';
@@ -25,17 +29,19 @@ type CellConfig =
 const DatabaseBacklinkCellName = ({
   cell,
   config,
+  required,
 }: {
   cell: DatabaseValueCell;
   config: CellConfig;
+  /** EclipSes: a required field of a pendência */
+  required?: boolean;
 }) => {
   const propertyName = useLiveData(cell.property.name$);
   const t = useI18n();
+  const name =
+    propertyName ?? (config.name ? t.t(config.name) : t['unnamed']());
   return (
-    <PropertyName
-      icon={<config.Icon />}
-      name={propertyName ?? (config.name ? t.t(config.name) : t['unnamed']())}
-    />
+    <PropertyName icon={<config.Icon />} name={required ? `${name} *` : name} />
   );
 };
 
@@ -44,11 +50,20 @@ const DatabaseBacklinkCell = ({
   dataSource,
   rowId,
   onChange,
+  required,
+  pendency,
 }: {
   cell: DatabaseValueCell;
   dataSource: DatabaseBlockDataSource;
   rowId: string;
   onChange: (value: unknown) => void;
+  required?: boolean;
+  /** EclipSes: "Responsável" / "Voltar para" of a pendência — a person picker */
+  pendency?: {
+    databaseDocId: string;
+    databaseId: string;
+    role: 'responsible' | 'returnTo';
+  };
 }) => {
   const cellType = useLiveData(cell.property.type$);
 
@@ -65,13 +80,29 @@ const DatabaseBacklinkCell = ({
       className={styles.cell}
       data-testid="database-backlink-cell"
     >
-      <DatabaseBacklinkCellName cell={cell} config={config} />
-      <config.Renderer
+      <DatabaseBacklinkCellName
         cell={cell}
-        dataSource={dataSource}
-        rowId={rowId}
-        onChange={onChange}
+        config={config}
+        required={required}
       />
+      {pendency ? (
+        <PendencyResponsibleValue
+          databaseDocId={pendency.databaseDocId}
+          databaseId={pendency.databaseId}
+          rowId={rowId}
+          columnId={cell.property.id}
+          store={dataSource.doc}
+          value$={cell.value$}
+          role={pendency.role}
+        />
+      ) : (
+        <config.Renderer
+          cell={cell}
+          dataSource={dataSource}
+          rowId={rowId}
+          onChange={onChange}
+        />
+      )}
     </li>
   );
 };
@@ -96,15 +127,22 @@ const DatabaseBacklinkRow = ({
   const row = useLiveData(
     useMemo(() => LiveData.from(row$, undefined), [row$])
   );
+  // EclipSes: a row of a "Pendências" base shows only its configured fields
+  const pendencyTop = usePendencyTop(row?.docId, row?.cells);
   const sortedCells = useMemo(() => {
-    return row?.cells
-      .filter(cell => cell.property.id !== 'title')
-      .toSorted((a, b) => {
-        return (a.property.name$.value ?? '').localeCompare(
-          b.property.name$.value ?? ''
-        );
-      });
-  }, [row?.cells]);
+    const cells = row?.cells.filter(cell => cell.property.id !== 'title');
+    if (cells && pendencyTop) {
+      const byId = new Map(cells.map(cell => [cell.property.id, cell]));
+      return pendencyTop.order
+        .map(id => byId.get(id))
+        .filter((cell): cell is DatabaseValueCell => !!cell);
+    }
+    return cells?.toSorted((a, b) => {
+      return (a.property.name$.value ?? '').localeCompare(
+        b.property.name$.value ?? ''
+      );
+    });
+  }, [row?.cells, pendencyTop]);
   const t = useI18n();
   const templateDocService = useService(TemplateDocService);
 
@@ -166,6 +204,22 @@ const DatabaseBacklinkRow = ({
                 dataSource={row.dataSource}
                 rowId={row.id}
                 onChange={value => onChange?.(row, cell, value)}
+                required={pendencyTop?.required.has(cell.property.id)}
+                pendency={
+                  pendencyTop?.responsibleId === cell.property.id
+                    ? {
+                        databaseDocId: row.docId,
+                        databaseId: row.databaseId,
+                        role: 'responsible',
+                      }
+                    : pendencyTop?.returnToId === cell.property.id
+                      ? {
+                          databaseDocId: row.docId,
+                          databaseId: row.databaseId,
+                          role: 'returnTo',
+                        }
+                      : undefined
+                }
               />
             );
           })}

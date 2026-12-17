@@ -153,6 +153,8 @@ function tryConvertToLinkedDoc(std: BlockStdScope, inlineEditor: InlineEditor) {
 
   const doc = createDefaultDoc(std.store.workspace, {
     title: docName,
+    // EclipSes: gives it the parent's sub-page icon
+    parentId: std.store.id,
   });
   insertLinkedNode({
     inlineEditor,

@@ -1,5 +1,5 @@
-DISPLAY_NAME=AFFiNE teste
-DESCRIPTION=Servidor AFFiNE auto-hospedado, em teste
+DISPLAY_NAME=AFFiNE EclipSes
+DESCRIPTION=Servidor AFFiNE auto-hospedado das EclipSes
 MAIN=start.mjs
 MEMORY=1024
 VERSION=recommended

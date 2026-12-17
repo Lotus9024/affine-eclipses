@@ -22,7 +22,10 @@ import {
   type LinkedWidgetConfig,
   LinkedWidgetUtils,
 } from '@blocksuite/affine/widgets/linked-doc';
-import { unsafeHTML } from '@blocksuite/affine-shared/utils';
+import {
+  notifySubpageCreated,
+  unsafeHTML,
+} from '@blocksuite/affine-shared/utils';
 import {
   DateTimeIcon,
   NewXxxEdgelessIcon,
@@ -160,6 +163,12 @@ export class AtMenuConfigService extends Service {
           close();
           const page = createPage('page');
           this.insertDoc(inlineEditor, page.id);
+          // EclipSes: default sub-page icon of the page it's created in
+          notifySubpageCreated(
+            editorHost.store.workspace.id,
+            editorHost.store.id,
+            page.id
+          );
           track.doc.editor.atMenu.createDoc({
             mode: 'page',
           });
@@ -175,6 +184,12 @@ export class AtMenuConfigService extends Service {
           close();
           const page = createPage('edgeless');
           this.insertDoc(inlineEditor, page.id);
+          // EclipSes: default sub-page icon of the page it's created in
+          notifySubpageCreated(
+            editorHost.store.workspace.id,
+            editorHost.store.id,
+            page.id
+          );
           track.doc.editor.atMenu.createDoc({
             mode: 'edgeless',
           });

@@ -39,6 +39,7 @@ import {
   NavigationPanelTags,
 } from '../../desktop/components/navigation-panel';
 import { WorkbenchService } from '../../modules/workbench';
+import { SidebarConfigButton } from '../eclipses/sidebar-config/sidebar-config';
 import { WorkspaceNavigator } from '../workspace-selector';
 import {
   bottomContainer,
@@ -261,6 +262,8 @@ export const RootAppSidebar = memo((): ReactElement => {
           </MenuItem>
           <InviteMembersButton />
           <TemplateDocEntrance />
+          {/* EclipSes: sidebar configuration mode (managers only) */}
+          <SidebarConfigButton />
           <ExternalMenuLinkItem
             href="https://affine.pro/blog?tag=Release+Note"
             icon={<JournalIcon />}

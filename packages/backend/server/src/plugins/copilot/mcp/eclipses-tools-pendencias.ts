@@ -11,6 +11,12 @@ import {
   type Delta,
 } from './comment-content';
 import {
+  type AiEmployeeRow,
+  aiProfiles,
+  AS_PROFILE_HINT,
+  asProfileSchema,
+} from './eclipses-tools-ai';
+import {
   blocksOf,
   cellsMap,
   childrenOf,
@@ -27,12 +33,12 @@ import type {
   WorkspaceMcpToolResult,
 } from './provider';
 import {
-  AS_PROFILE_HINT,
-  aiProfiles,
-  type AiEmployeeRow,
-  asProfileSchema,
-} from './eclipses-tools-ai';
-import { tableDelete, tableRows, tableUpsert } from './workspace-data';
+  applyChildIcon,
+  tableDelete,
+  tableRow,
+  tableRows,
+  tableUpsert,
+} from './workspace-data';
 
 export type EclipsesPendenciasContext = EclipsesContentContext & {
   writer: DocWriter;
@@ -196,6 +202,66 @@ function withResolvedAt(block: Block, cells: Record<string, unknown>) {
   return cells;
 }
 
+/**
+ * EclipSes: the field configuration a pendências page saved in the app (board
+ * settings: `docProperties.eclipsesPendencyConfig`, JSON). null: defaults
+ * (only Responsável and Status are required).
+ */
+type PendencyFieldConfig = {
+  id: string;
+  top?: boolean;
+  ask?: boolean;
+  required?: boolean;
+};
+
+function parsePendencyConfig(raw: unknown): PendencyFieldConfig[] | null {
+  if (typeof raw !== 'string' || !raw) return null;
+  try {
+    const value = JSON.parse(raw) as { fields?: unknown };
+    return Array.isArray(value?.fields)
+      ? (value.fields as PendencyFieldConfig[]).filter(
+          f => f && typeof f.id === 'string'
+        )
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const isResponsibleColumn = (c: Column) =>
+  normalizeName(c.name ?? '') === 'responsavel';
+
+/** EclipSes: "Voltar para" — a person, like Responsável */
+const isReturnToColumn = (c: Column) =>
+  (c.type === 'select' || c.type === 'rich-text') &&
+  normalizeName(c.name ?? '') === 'voltar para';
+
+/** names of the configured fields (in order) of a pendências database */
+function describeConfig(
+  columns: Column[],
+  config: PendencyFieldConfig[] | null
+) {
+  const named = (ids: string[]) =>
+    ids
+      .map(id => columns.find(c => c.id === id)?.name)
+      .filter((n): n is string => !!n);
+  const locked = columns
+    .filter(c => isStatusColumn(c) || isResponsibleColumn(c))
+    .map(c => c.id);
+  const ofKind = (key: 'top' | 'ask' | 'required') => [
+    ...new Set([
+      ...locked,
+      ...(config ?? []).filter(f => f[key]).map(f => f.id),
+    ]),
+  ];
+  return {
+    saved: !!config,
+    top_fields: config ? named(ofKind('top')) : null,
+    ask_fields: config ? named(ofKind('ask')) : null,
+    required_fields: named(ofKind('required')),
+  };
+}
+
 type EmployeeRow = {
   id: string;
   name?: string;
@@ -211,6 +277,9 @@ type AssignmentRow = {
   userId?: string;
   assignedAt?: number;
   assignedBy?: string;
+  /** EclipSes: "Voltar para" (the app stores it with the assignment) */
+  returnToEmployeeId?: string;
+  returnToUserId?: string;
 };
 
 export function buildEclipsesPendenciasTools(
@@ -297,6 +366,16 @@ export function buildEclipsesPendenciasTools(
     tableRows(
       await data.loadOrEmpty(workspaceId, tableDoc(EMPLOYEES_TABLE))
     ) as EmployeeRow[];
+
+  /** EclipSes: the saved field configuration of a pendências page */
+  const pendencyConfig = async (docId: string) => {
+    const properties = tableRows(
+      await data.loadOrEmpty(workspaceId, tableDoc('docProperties'))
+    ) as { id: string; eclipsesPendencyConfig?: string }[];
+    return parsePendencyConfig(
+      properties.find(p => p.id === docId)?.eclipsesPendencyConfig
+    );
+  };
 
   // -------------------------------------------------------------- comments ---
 
@@ -444,10 +523,68 @@ export function buildEclipsesPendenciasTools(
     description:
       'Values by column name (accents and case ignored) or column ID. select: the option name (must exist; Status is one of Nova, Atualizada, Respondida, Resolvida); date: ms timestamp or ISO 8601; rich-text: string; link: URL string; checkbox: boolean; number: number. null clears the cell.',
   };
+  // EclipSes: "Voltar para" is a person, like the responsible
+  const returnToSchema = {
+    type: 'string',
+    description:
+      '"Voltar para" (who the pendência goes back to): employee name or ID, the name or user ID of a workspace owner/admin, or "me". Stored like the app does (a person, with the name written in the "Voltar para" column; a select column gets the option created when missing). Empty string clears it. A "Voltar para" value in "fields" is treated the same way.',
+  };
   const responsibleSchema = {
     type: 'string',
     description:
       'Who handles it: employee name or employee ID (from the Funcionários table), the name or user ID of a workspace owner/admin (anyone can send a pendência to them), or "me" (the as_profile AI employee, or the employee linked to the token user). Writes the assignment the app uses and the "Responsável" text. Empty string clears it.',
+  };
+
+  /** EclipSes: owners and admins of the workspace (name and user ID) */
+  const managers = async () => {
+    const members = await db.workspaceMember.findMany({
+      where: { workspaceId },
+      select: { userId: true, role: true, user: { select: { name: true } } },
+    });
+    return members
+      .filter(m => /^(owner|admin)$/i.test(String(m.role ?? '')))
+      .map(m => ({ userId: m.userId, name: m.user?.name ?? '' }));
+  };
+
+  /**
+   * EclipSes: a person by employee ID/name, owner/admin user ID/name or "me"
+   * (the as_profile AI employee, or the token user's employee).
+   */
+  const resolvePerson = async (
+    who: string,
+    actor: Actor
+  ): Promise<
+    { employee: EmployeeRow } | { manager: { userId: string; name: string } }
+  > => {
+    const list = await employees();
+    const me = ['me', 'eu'].includes(normalizeName(who));
+    const employee = me
+      ? actor
+        ? list.find(e => e.id === actor.id)
+        : list.find(e => e.userId === userId)
+      : (list.find(e => e.id === who) ??
+        list.find(e => normalizeName(e.name ?? '') === normalizeName(who)));
+    if (!employee && me) {
+      throw new Error(
+        'No employee is linked to this MCP token user; pass as_profile or a name'
+      );
+    }
+    if (employee) return { employee };
+    // an owner or admin of the workspace (not an employee)
+    const admins = await managers();
+    const manager =
+      admins.find(m => m.userId === who) ??
+      admins.find(m => normalizeName(m.name) === normalizeName(who));
+    if (manager) return { manager };
+    throw new Error(
+      `Employee "${who}" not found. Admins: ${admins
+        .map(m => m.name)
+        .filter(Boolean)
+        .join(', ')}. Employees: ${list
+        .map(e => e.name)
+        .filter(Boolean)
+        .join(', ')}`
+    );
   };
 
   /** Sets (or clears) who handles a row: pendencyAssignments + text cell. */
@@ -466,69 +603,32 @@ export function buildEclipsesPendenciasTools(
         workspaceId,
         tableDoc(PENDENCY_TABLE),
         userId,
-        doc => tableDelete(doc, id, 'id'),
+        doc => {
+          // EclipSes: the record also keeps "Voltar para"
+          const current = tableRow(doc, id) as AssignmentRow | null;
+          if (current?.returnToEmployeeId || current?.returnToUserId) {
+            tableUpsert(doc, id, {
+              employeeId: null,
+              userId: null,
+              assignedAt: null,
+              assignedBy: null,
+            });
+          } else {
+            tableDelete(doc, id, 'id');
+          }
+        },
         { create: true }
       );
       return responsible ? { [responsible.id]: null } : {};
     }
-    const list = await employees();
-    const me = ['me', 'eu'].includes(normalizeName(who));
-    const employee = me
-      ? actor
-        ? list.find(e => e.id === actor.id)
-        : list.find(e => e.userId === userId)
-      : (list.find(e => e.id === who) ??
-        list.find(e => normalizeName(e.name ?? '') === normalizeName(who)));
-    if (!employee && me) {
-      throw new Error(
-        'No employee is linked to this MCP token user; pass as_profile or a name'
-      );
-    }
-    if (!employee) {
-      // an owner or admin of the workspace (not an employee)
-      const members = await db.workspaceMember.findMany({
-        where: { workspaceId },
-        select: { userId: true, role: true, user: { select: { name: true } } },
-      });
-      const managers = members.filter(m =>
-        /^(owner|admin)$/i.test(String(m.role ?? ''))
-      );
-      const manager =
-        managers.find(m => m.userId === who) ??
-        managers.find(
-          m => normalizeName(m.user?.name ?? '') === normalizeName(who)
-        );
-      if (manager) {
-        await data.mutate(
-          workspaceId,
-          tableDoc(PENDENCY_TABLE),
-          userId,
-          doc =>
-            tableUpsert(doc, id, {
-              id,
-              docId,
-              rowId,
-              employeeId: null,
-              userId: manager.userId,
-              assignedAt: Date.now(),
-              assignedBy: actor?.userId ?? userId,
-            }),
-          { create: true }
-        );
-        return responsible && responsible.type === 'rich-text'
-          ? { [responsible.id]: manager.user?.name ?? '' }
-          : {};
-      }
-      throw new Error(
-        `Employee "${who}" not found. Admins: ${managers
-          .map(m => m.user?.name)
-          .filter(Boolean)
-          .join(', ')}. Employees: ${list
-          .map(e => e.name)
-          .filter(Boolean)
-          .join(', ')}`
-      );
-    }
+    const person = await resolvePerson(who, actor);
+    const patch =
+      'employee' in person
+        ? {
+            employeeId: person.employee.id,
+            userId: person.employee.userId ?? null,
+          }
+        : { employeeId: null, userId: person.manager.userId };
     await data.mutate(
       workspaceId,
       tableDoc(PENDENCY_TABLE),
@@ -538,22 +638,115 @@ export function buildEclipsesPendenciasTools(
           id,
           docId,
           rowId,
-          employeeId: employee.id,
-          userId: employee.userId ?? null,
+          ...patch,
           assignedAt: Date.now(),
           assignedBy: actor?.userId ?? userId,
         }),
       { create: true }
     );
+    const name =
+      'employee' in person
+        ? (person.employee.name ?? '')
+        : (person.manager.name ?? '');
     return responsible && responsible.type === 'rich-text'
-      ? { [responsible.id]: employee.name ?? '' }
+      ? { [responsible.id]: name }
       : {};
+  };
+
+  /**
+   * EclipSes: sets (or clears) "Voltar para" of a row — the person in
+   * pendencyAssignments (returnToEmployeeId / returnToUserId) and the name in
+   * the "Voltar para" cell (a select gets the option created when missing).
+   */
+  const setReturnTo = async (
+    docId: string,
+    block: Block,
+    rowId: string,
+    who: string,
+    actor: Actor
+  ) => {
+    const id = `${docId}:${rowId}`;
+    const column = readColumns(block).find(isReturnToColumn);
+    if (!who.trim()) {
+      await data.mutate(
+        workspaceId,
+        tableDoc(PENDENCY_TABLE),
+        userId,
+        doc => {
+          const current = tableRow(doc, id) as AssignmentRow | null;
+          if (!current) return;
+          if (current.employeeId || current.userId) {
+            tableUpsert(doc, id, {
+              returnToEmployeeId: null,
+              returnToUserId: null,
+            });
+          } else {
+            tableDelete(doc, id, 'id');
+          }
+        },
+        { create: true }
+      );
+      return column ? { [column.id]: null } : {};
+    }
+    if (!column) {
+      throw new Error('This pendências database has no "Voltar para" column');
+    }
+    const person = await resolvePerson(who, actor);
+    await data.mutate(
+      workspaceId,
+      tableDoc(PENDENCY_TABLE),
+      userId,
+      doc =>
+        tableUpsert(doc, id, {
+          id,
+          docId,
+          rowId,
+          ...('employee' in person
+            ? {
+                returnToEmployeeId: person.employee.id,
+                returnToUserId: person.employee.userId ?? null,
+              }
+            : {
+                returnToEmployeeId: null,
+                returnToUserId: person.manager.userId,
+              }),
+        }),
+      { create: true }
+    );
+    const name =
+      'employee' in person
+        ? (person.employee.name ?? '')
+        : (person.manager.name ?? '');
+    return { [column.id]: name || null };
+  };
+
+  /**
+   * EclipSes: "Voltar para" given in `fields` goes through setReturnTo (a
+   * person, not a fixed option); `return_to` wins when both are given.
+   */
+  const splitReturnTo = (
+    columns: Column[],
+    args: Args
+  ): { fields: Record<string, unknown>; returnTo?: string } => {
+    const fields = { ...(args.fields as Record<string, unknown> | undefined) };
+    let returnTo =
+      typeof args.return_to === 'string' ? args.return_to : undefined;
+    for (const key of Object.keys(fields)) {
+      const column = columnByName(columns, key);
+      if (!column || !isReturnToColumn(column)) continue;
+      const value = fields[key];
+      delete fields[key];
+      if (returnTo === undefined) {
+        returnTo = value === null || value === undefined ? '' : String(value);
+      }
+    }
+    return { fields, returnTo };
   };
 
   define(
     'pendencias_list',
     'List Pendências',
-    `Lists the rows of a pendências page (the database with a "Status" column): row_id, title (for a row whose title links to a ticket page: that page's title and ticket_doc_id), every column by name, the responsible (assignment made in the app, or the "Responsável" text) and the comments of the ticket page (count, unresolved, last activity). ${FLOW}`,
+    `Lists the rows of a pendências page (the database with a "Status" column): row_id, title (for a row whose title links to a ticket page: that page's title and ticket_doc_id), every column by name, the responsible (assignment made in the app, or the "Responsável" text), return_to ("Voltar para": the person picked in the app, or resolved from the cell's name) and the comments of the ticket page (count, unresolved, last activity). ${FLOW}`,
     {
       doc_id: {
         type: 'string',
@@ -592,6 +785,10 @@ export function buildEclipsesPendenciasTools(
           .filter(a => a.docId === docId)
           .map(a => [a.rowId, a])
       );
+      const returnToColumn = columns.find(isReturnToColumn);
+      // EclipSes: owners/admins (names of "Voltar para" accounts), on demand
+      let admins: { userId: string; name: string }[] | null = null;
+      const adminList = async () => (admins ??= await managers());
 
       const decode = (column: Column, value: unknown) => {
         const options = column.data?.options ?? [];
@@ -611,8 +808,48 @@ export function buildEclipsesPendenciasTools(
         }
       };
 
-      const rows = childrenOf(block)
-        .toArray()
+      const rowIds = childrenOf(block).toArray();
+      if (
+        rowIds.some(id => assignments.get(id)?.returnToUserId) ||
+        returnToColumn
+      ) {
+        await adminList();
+      }
+      /** EclipSes: "Voltar para" resolved to a person */
+      const returnToOf = (rowId: string, text: string) => {
+        const a = assignments.get(rowId);
+        const byEmployee = a?.returnToEmployeeId
+          ? staff.find(e => e.id === a.returnToEmployeeId)
+          : undefined;
+        if (byEmployee || a?.returnToUserId) {
+          const admin = a?.returnToUserId
+            ? admins?.find(m => m.userId === a.returnToUserId)
+            : undefined;
+          return {
+            name: byEmployee?.name ?? (admin?.name || text || null),
+            employee_id: byEmployee?.id ?? null,
+            user_id: a?.returnToUserId ?? byEmployee?.userId ?? null,
+            ai: byEmployee?.ai === true,
+            source: 'assignment',
+          };
+        }
+        if (!text) return null;
+        const employee = staff.find(
+          e => normalizeName(e.name ?? '') === normalizeName(text)
+        );
+        const admin = employee
+          ? undefined
+          : admins?.find(m => normalizeName(m.name) === normalizeName(text));
+        return {
+          name: employee?.name ?? admin?.name ?? text,
+          employee_id: employee?.id ?? null,
+          user_id: employee?.userId ?? admin?.userId ?? null,
+          ai: employee?.ai === true,
+          source: 'text',
+        };
+      };
+
+      const rows = rowIds
         .map(rowId => {
           const row = blocks.get(rowId);
           const titleText = row instanceof Y.Map ? row.get('prop:text') : '';
@@ -643,20 +880,27 @@ export function buildEclipsesPendenciasTools(
             ticket_doc_id: ticket ?? null,
             ticket_in_trash: ticket ? (pages.get(ticket)?.trash ?? null) : null,
             status: fields[status.name] ?? null,
-            responsible: assignment
-              ? {
-                  name: employee?.name ?? (responsibleText || null),
-                  employee_id: assignment.employeeId ?? null,
-                  user_id: assignment.userId ?? employee?.userId ?? null,
-                  ai: employee?.ai === true,
-                  assigned_at: assignment.assignedAt
-                    ? new Date(assignment.assignedAt).toISOString()
-                    : null,
-                  source: 'assignment',
-                }
-              : responsibleText
-                ? { name: responsibleText, source: 'text' }
-                : null,
+            responsible:
+              assignment?.employeeId || assignment?.userId
+                ? {
+                    name: employee?.name ?? (responsibleText || null),
+                    employee_id: assignment.employeeId ?? null,
+                    user_id: assignment.userId ?? employee?.userId ?? null,
+                    ai: employee?.ai === true,
+                    assigned_at: assignment.assignedAt
+                      ? new Date(assignment.assignedAt).toISOString()
+                      : null,
+                    source: 'assignment',
+                  }
+                : responsibleText
+                  ? { name: responsibleText, source: 'text' }
+                  : null,
+            return_to: returnToOf(
+              rowId,
+              returnToColumn
+                ? String(fields[returnToColumn.name] ?? '').trim()
+                : ''
+            ),
             fields,
           };
         })
@@ -724,6 +968,8 @@ export function buildEclipsesPendenciasTools(
         doc_id: docId,
         database_id: String(block.get('sys:id')),
         title_column: titleColumn?.name ?? null,
+        // fields the app shows at the top of a ticket, asks and requires
+        config: describeConfig(columns, await pendencyConfig(docId)),
         columns: columns
           .filter(c => c.type !== 'title')
           .map(c => ({
@@ -763,7 +1009,11 @@ export function buildEclipsesPendenciasTools(
         description: 'Markdown body of the ticket page (no H1 title).',
       },
       fields: fieldsSchema,
-      responsible: responsibleSchema,
+      responsible: {
+        ...responsibleSchema,
+        description: `${responsibleSchema.description} Default (required field): whoever creates it ("me").`,
+      },
+      return_to: returnToSchema,
       as_profile: asProfileSchema,
     },
     ['doc_id', 'title'],
@@ -784,12 +1034,55 @@ export function buildEclipsesPendenciasTools(
       const page = await data.load(workspaceId, docId);
       if (!page) throw new Error(`Document ${docId} not found`);
       const columns = readColumns(pendencyDatabase(page));
-      const fields = { ...((args.fields as Record<string, unknown>) ?? {}) };
+      // EclipSes: "Voltar para" is a person (return_to or fields)
+      const { fields, returnTo } = splitReturnTo(columns, args);
       const status = columns.find(isStatusColumn)!;
       if (!Object.keys(fields).some(k => columnByName(columns, k) === status)) {
         fields[status.name] = 'Nova';
       }
       resolveFields(pendencyDatabase(page), fields);
+
+      // EclipSes: the fields the page's configuration requires (Status has a
+      // default; Responsável defaults to whoever creates it)
+      const required = describeConfig(
+        columns,
+        await pendencyConfig(docId)
+      ).required_fields.filter(name => {
+        const column = columnByName(columns, name);
+        return (
+          !!column && !isStatusColumn(column) && !isResponsibleColumn(column)
+        );
+      });
+      const given = (name: string) =>
+        Object.entries(fields).some(([key, value]) => {
+          if (columnByName(columns, key) !== columnByName(columns, name)) {
+            return false;
+          }
+          if (value === null || value === undefined) return false;
+          if (typeof value === 'string') return !!value.trim();
+          if (Array.isArray(value)) return value.length > 0;
+          return true;
+        });
+      const missing = required.filter(name => {
+        const column = columnByName(columns, name);
+        if (column && isReturnToColumn(column)) return !returnTo?.trim();
+        return !given(name);
+      });
+      if (missing.length) {
+        throw new Error(
+          `Required fields missing (page configuration): ${missing.join(', ')}`
+        );
+      }
+
+      // EclipSes: a wrong "Voltar para" fails before anything is created
+      if (returnTo?.trim()) {
+        if (!columns.some(isReturnToColumn)) {
+          throw new Error(
+            'This pendências database has no "Voltar para" column'
+          );
+        }
+        await resolvePerson(returnTo, actor);
+      }
 
       const { docId: ticketId } = await writer.createDoc(
         workspaceId,
@@ -820,8 +1113,24 @@ export function buildEclipsesPendenciasTools(
         return id;
       });
 
-      const who = str(args, 'responsible', false);
-      if (who) {
+      // EclipSes: the ticket page is a sub-page of the pendências page: it
+      // gets the page's default sub-page icon (set_child_icon)
+      await applyChildIcon(data, workspaceId, userId, docId, ticketId).catch(
+        () => null
+      );
+
+      // EclipSes: Responsável is required — without one, whoever creates it
+      // (the as_profile AI employee, the token user's employee, or the token
+      // user as owner/admin)
+      const explicit = str(args, 'responsible', false);
+      let who = explicit;
+      if (!who) {
+        const staff = await employees();
+        who =
+          actor || staff.some(e => e.userId === userId) ? 'me' : String(userId);
+      }
+      let responsibleWarning: string | null = null;
+      try {
         const cells = await assign(
           docId,
           pendencyDatabase(page),
@@ -834,9 +1143,33 @@ export function buildEclipsesPendenciasTools(
             setCells(pendencyDatabase(doc), rowId, cells)
           );
         }
+      } catch (error) {
+        if (explicit) throw error;
+        responsibleWarning = `Created without a responsible: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }. Set one with pendencia_update.`;
       }
 
-      return { success: true, row_id: rowId, ticket_doc_id: ticketId };
+      // EclipSes: "Voltar para" (a person)
+      if (returnTo?.trim()) {
+        const cells = await setReturnTo(
+          docId,
+          pendencyDatabase(page),
+          rowId,
+          returnTo,
+          actor
+        );
+        await data.mutate(workspaceId, docId, userId, doc =>
+          setCells(pendencyDatabase(doc), rowId, cells)
+        );
+      }
+
+      return {
+        success: true,
+        row_id: rowId,
+        ticket_doc_id: ticketId,
+        ...(responsibleWarning ? { warning: responsibleWarning } : {}),
+      };
     },
     'write'
   );
@@ -844,13 +1177,14 @@ export function buildEclipsesPendenciasTools(
   define(
     'pendencia_update',
     'Update Pendência',
-    `Changes column values of a pendência row (for example Status), optionally its title (renames the ticket page when the title links to one) and the responsible. Setting Status to "Resolvida" also fills "Resolvida em" with now, like the app. ${AS_PROFILE_HINT} ${FLOW}`,
+    `Changes column values of a pendência row (for example Status), optionally its title (renames the ticket page when the title links to one), the responsible and "Voltar para" (return_to). Setting Status to "Resolvida" also fills "Resolvida em" with now, like the app. ${AS_PROFILE_HINT} ${FLOW}`,
     {
       doc_id: { type: 'string', description: 'ID of the pendências page.' },
       row_id: { type: 'string' },
       fields: fieldsSchema,
       title: { type: 'string' },
       responsible: responsibleSchema,
+      return_to: returnToSchema,
       as_profile: asProfileSchema,
     },
     ['doc_id', 'row_id'],
@@ -865,12 +1199,19 @@ export function buildEclipsesPendenciasTools(
       if (!childrenOf(current).toArray().includes(rowId)) {
         throw new Error('row_id is not a row of this pendências database');
       }
-      const fields = (args.fields as Record<string, unknown>) ?? {};
+      // EclipSes: "Voltar para" is a person (return_to or fields)
+      const { fields, returnTo } = splitReturnTo(readColumns(current), args);
       let cells = resolveFields(current, fields);
       if (typeof args.responsible === 'string') {
         cells = {
           ...cells,
           ...(await assign(docId, current, rowId, args.responsible, actor)),
+        };
+      }
+      if (returnTo !== undefined) {
+        cells = {
+          ...cells,
+          ...(await setReturnTo(docId, current, rowId, returnTo, actor)),
         };
       }
 

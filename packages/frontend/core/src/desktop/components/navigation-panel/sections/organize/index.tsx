@@ -4,6 +4,20 @@ import {
   IconButton,
   toast,
 } from '@affine/component';
+import { folderHidden$ } from '@affine/core/components/eclipses/folder-hidden';
+import {
+  sidebarEditMode$,
+  type TopFolder,
+  useSidebarDividers,
+  visibleTopItems,
+} from '@affine/core/components/eclipses/sidebar-config/dividers';
+import {
+  SidebarAddDivider,
+  SidebarDivider,
+  SidebarEditActionProvider,
+  SidebarEditBar,
+} from '@affine/core/components/eclipses/sidebar-config/sidebar-config';
+import { DocsService } from '@affine/core/modules/doc';
 import { NavigationPanelService } from '@affine/core/modules/navigation-panel';
 import {
   type FolderNode,
@@ -13,20 +27,20 @@ import type { AffineDNDData } from '@affine/core/types/dnd';
 import { useI18n } from '@affine/i18n';
 import { track } from '@affine/track';
 import { AddOrganizeIcon } from '@blocksuite/icons/rc';
-import { useLiveData, useServices } from '@toeverything/infra';
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { LiveData, useLiveData, useServices } from '@toeverything/infra';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { CollapsibleSection } from '../../layouts/collapsible-section';
 import { NavigationPanelFolderNode } from '../../nodes/folder';
 import { NavigationPanelTreeRoot } from '../../tree';
 import { organizeChildrenDropEffect } from './dnd';
 import { RootEmpty } from './empty';
-import * as styles from './index.css';
 
 export const NavigationPanelOrganize = () => {
-  const { organizeService, navigationPanelService } = useServices({
+  const { organizeService, navigationPanelService, docsService } = useServices({
     OrganizeService,
     NavigationPanelService,
+    DocsService,
   });
   const path = useMemo(() => ['organize'], []);
   const collapsed = useLiveData(navigationPanelService.collapsed$(path));
@@ -38,6 +52,36 @@ export const NavigationPanelOrganize = () => {
 
   const folders = useLiveData(rootFolder.sortedChildren$);
   const isLoading = useLiveData(folderTree.isLoading$);
+
+  // EclipSes: the top folders with the lines between them; the lines can be
+  // added, moved and deleted in the configuration mode (Others > Sidebar)
+  const editing = useLiveData(sidebarEditMode$);
+  const topFolders = useLiveData(
+    useMemo(
+      () =>
+        LiveData.computed(get =>
+          get(rootFolder.sortedChildren$).map((node): TopFolder => ({
+            id: node.id as string,
+            index: get(node.index$),
+            hidden: get(folderHidden$(node, docsService)),
+          }))
+        ),
+      [docsService, rootFolder]
+    )
+  );
+  const dividers = useSidebarDividers(topFolders);
+  const items = useMemo(
+    () => (editing ? dividers.items : visibleTopItems(dividers.items)),
+    [dividers.items, editing]
+  );
+  const folderById = useMemo(
+    () => new Map(folders.map(folder => [folder.id as string, folder])),
+    [folders]
+  );
+  useEffect(() => {
+    if (editing) navigationPanelService.setCollapsed(path, false);
+  }, [editing, navigationPanelService, path]);
+  useEffect(() => () => sidebarEditMode$.next(false), []);
 
   const handleCreateFolder = useCallback(() => {
     const newFolderId = rootFolder.createFolder(
@@ -64,7 +108,8 @@ export const NavigationPanelOrganize = () => {
         if (data.source.data.entity?.type === 'folder') {
           rootFolder.moveHere(
             data.source.data.entity.id,
-            rootFolder.indexAt(at, node.id)
+            // EclipSes: next to the folder, on the same side of the lines
+            dividers.indexAt(at, node.id) ?? rootFolder.indexAt(at, node.id)
           );
           track.$.navigationPanel.organize.moveOrganizeItem({ type: 'folder' });
         } else {
@@ -74,7 +119,7 @@ export const NavigationPanelOrganize = () => {
         return; // not supported
       }
     },
-    [rootFolder, t]
+    [dividers, rootFolder, t]
   );
 
   const createFolderAndDrop = useCallback(
@@ -129,26 +174,40 @@ export const NavigationPanelOrganize = () => {
           />
         }
       >
-        {folders.map((child, index) => (
-          <Fragment key={child.id}>
-            {/* EclipSes: a divider between the top-level brand folders */}
-            {index > 0 ? (
-              <div className={styles.brandDivider} role="presentation" />
-            ) : null}
-            <NavigationPanelFolderNode
-              nodeId={child.id as string}
-              defaultRenaming={child.id === newFolderId}
-              onDrop={handleOnChildrenDrop}
-              dropEffect={organizeChildrenDropEffect}
-              canDrop={handleChildrenCanDrop}
-              location={{
-                at: 'navigation-panel:organize:folder-node',
-                nodeId: child.id as string,
-              }}
-              parentPath={path}
-            />
-          </Fragment>
-        ))}
+        {editing ? <SidebarEditBar /> : null}
+        {items.map((item, index) => {
+          if (item.kind === 'divider') {
+            return (
+              <SidebarDivider
+                key={item.id}
+                editing={!!editing}
+                canUp={index > 0}
+                canDown={index < items.length - 1}
+                onMove={direction => dividers.moveDivider(item.id, direction)}
+                onDelete={() => dividers.removeDivider(item.id)}
+              />
+            );
+          }
+          const child = folderById.get(item.id);
+          if (!child) return null;
+          return (
+            <SidebarEditActionProvider key={child.id} node={child}>
+              <NavigationPanelFolderNode
+                nodeId={child.id as string}
+                defaultRenaming={child.id === newFolderId}
+                onDrop={handleOnChildrenDrop}
+                dropEffect={organizeChildrenDropEffect}
+                canDrop={handleChildrenCanDrop}
+                location={{
+                  at: 'navigation-panel:organize:folder-node',
+                  nodeId: child.id as string,
+                }}
+                parentPath={path}
+              />
+            </SidebarEditActionProvider>
+          );
+        })}
+        {editing ? <SidebarAddDivider onAdd={dividers.addDivider} /> : null}
       </NavigationPanelTreeRoot>
     </CollapsibleSection>
   );

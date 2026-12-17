@@ -8,6 +8,7 @@ import {
   createAIRequestService,
   setupAIProvider,
 } from '@affine/core/blocksuite/ai';
+import { SubpageIconBridge } from '@affine/core/components/eclipses/sidebar-config/child-icon';
 import { useRegisterFindInPageCommands } from '@affine/core/components/hooks/affine/use-register-find-in-page-commands';
 import { useRegisterWorkspaceCommands } from '@affine/core/components/hooks/use-register-workspace-commands';
 import { OverCapacityNotification } from '@affine/core/components/over-capacity';
@@ -207,6 +208,8 @@ export const WorkspaceSideEffects = () => {
     <>
       <QuickSearchContainer />
       <OverCapacityNotification />
+      {/* EclipSes: default sub-page icon of pages created in the editor */}
+      <SubpageIconBridge />
     </>
   );
 };

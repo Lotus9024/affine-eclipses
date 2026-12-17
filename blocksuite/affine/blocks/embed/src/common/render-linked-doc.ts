@@ -7,7 +7,10 @@ import {
   ParagraphBlockModel,
 } from '@blocksuite/affine-model';
 import { NotificationProvider } from '@blocksuite/affine-shared/services';
-import { matchModels } from '@blocksuite/affine-shared/utils';
+import {
+  matchModels,
+  notifySubpageCreated,
+} from '@blocksuite/affine-shared/utils';
 import type { BlockStdScope } from '@blocksuite/std';
 import {
   type BlockModel,
@@ -201,5 +204,7 @@ export function createLinkedDocFromSlice(
         .catch(console.error);
     });
   });
+  // EclipSes: gives it the parent's sub-page icon
+  notifySubpageCreated(doc.workspace.id, doc.id, linkedDoc.id);
   return linkedDoc;
 }

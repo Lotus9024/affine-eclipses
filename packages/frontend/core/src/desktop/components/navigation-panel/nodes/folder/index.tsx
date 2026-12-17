@@ -10,9 +10,14 @@ import {
   notify,
 } from '@affine/component';
 import { usePageHelper } from '@affine/core/blocksuite/block-suite-page-list/utils';
+import { useFolderHidden } from '@affine/core/components/eclipses/folder-hidden';
+import { useFolderPage } from '@affine/core/components/eclipses/folder-page';
+import { ChildIconMenuItem } from '@affine/core/components/eclipses/sidebar-config/child-icon';
+import { SidebarEditActionProvider } from '@affine/core/components/eclipses/sidebar-config/sidebar-config';
 import { WorkspaceDialogService } from '@affine/core/modules/dialogs';
 import { CompatibleFavoriteItemsAdapter } from '@affine/core/modules/favorite';
 import { FeatureFlagService } from '@affine/core/modules/feature-flag';
+import { GlobalContextService } from '@affine/core/modules/global-context';
 import { NavigationPanelService } from '@affine/core/modules/navigation-panel';
 import {
   type FolderNode,
@@ -23,6 +28,7 @@ import type { AffineDNDData } from '@affine/core/types/dnd';
 import { Unreachable } from '@affine/env/constant';
 import { useI18n } from '@affine/i18n';
 import { track } from '@affine/track';
+import { notifySubpageCreated } from '@blocksuite/affine/shared/utils';
 import {
   DeleteIcon,
   FolderIcon,
@@ -32,9 +38,6 @@ import {
   RemoveFolderIcon,
   TagsIcon,
 } from '@blocksuite/icons/rc';
-import { useFolderHidden } from '@affine/core/components/eclipses/folder-hidden';
-import { useFolderPage } from '@affine/core/components/eclipses/folder-page';
-import { GlobalContextService } from '@affine/core/modules/global-context';
 import { useLiveData, useService, useServices } from '@toeverything/infra';
 import { difference } from 'lodash-es';
 import { useCallback, useMemo, useState } from 'react';
@@ -608,13 +611,21 @@ const NavigationPanelFolderNodeFolder = ({
   const handleNewDoc = useCallback(() => {
     const newDoc = createPage();
     node.createLink('doc', newDoc.id, node.indexAt('before'));
+    // EclipSes: a folder that is a page gives its default sub-page icon
+    if (folderPage) {
+      notifySubpageCreated(
+        workspaceService.workspace.id,
+        folderPage.docId,
+        newDoc.id
+      );
+    }
     track.$.navigationPanel.folders.createDoc();
     track.$.navigationPanel.organize.createOrganizeItem({
       type: 'link',
       target: 'doc',
     });
     setCollapsed(false);
-  }, [createPage, node, setCollapsed]);
+  }, [createPage, folderPage, node, setCollapsed, workspaceService]);
 
   const handleCreateSubfolder = useCallback(() => {
     const newFolderId = node.createFolder(
@@ -687,6 +698,16 @@ const NavigationPanelFolderNodeFolder = ({
           </IconButton>
         ),
       },
+      // EclipSes: a folder that is a page: default icon of its sub-pages
+      // (sidebar configuration mode)
+      ...(folderPage
+        ? [
+            {
+              index: 99,
+              view: <ChildIconMenuItem docId={folderPage.docId} />,
+            },
+          ]
+        : []),
       {
         index: 100,
         view: (
@@ -760,6 +781,7 @@ const NavigationPanelFolderNodeFolder = ({
       },
     ];
   }, [
+    folderPage,
     handleAddToFolder,
     handleCreateSubfolder,
     handleDelete,
@@ -838,20 +860,22 @@ const NavigationPanelFolderNodeFolder = ({
       explorerIconConfig={node.id ? { where: 'folder', id: node.id } : null}
     >
       {children.map(child => (
-        <NavigationPanelFolderNode
-          key={child.id}
-          nodeId={child.id as string}
-          defaultRenaming={child.id === newFolderId}
-          onDrop={handleDropOnChildren}
-          operations={childrenOperations}
-          dropEffect={handleDropEffectOnChildren}
-          canDrop={handleChildrenCanDrop}
-          location={{
-            at: 'navigation-panel:organize:folder-node',
-            nodeId: child.id as string,
-          }}
-          parentPath={path}
-        />
+        // EclipSes: delete button of the sidebar configuration mode
+        <SidebarEditActionProvider key={child.id} node={child}>
+          <NavigationPanelFolderNode
+            nodeId={child.id as string}
+            defaultRenaming={child.id === newFolderId}
+            onDrop={handleDropOnChildren}
+            operations={childrenOperations}
+            dropEffect={handleDropEffectOnChildren}
+            canDrop={handleChildrenCanDrop}
+            location={{
+              at: 'navigation-panel:organize:folder-node',
+              nodeId: child.id as string,
+            }}
+            parentPath={path}
+          />
+        </SidebarEditActionProvider>
       ))}
     </NavigationPanelTreeNode>
   );

@@ -18,6 +18,7 @@ import { WorkspaceService } from '@affine/core/modules/workspace';
 import { preventDefault } from '@affine/core/utils';
 import { useI18n } from '@affine/i18n';
 import { track } from '@affine/track';
+import { notifySubpageCreated } from '@blocksuite/affine/shared/utils';
 import {
   DeleteIcon,
   DuplicateIcon,
@@ -46,10 +47,12 @@ export const useNavigationPanelDocNodeAddLinkedPage = (
   return useAsyncCallback(async () => {
     const newDoc = createPage();
     await docsService.addLinkedDoc(docId, newDoc.id);
+    // EclipSes: default sub-page icon of this page
+    notifySubpageCreated(workspaceService.workspace.id, docId, newDoc.id);
     track.$.navigationPanel.docs.createDoc({ control: 'linkDoc' });
     track.$.navigationPanel.docs.linkDoc({ control: 'createDoc' });
     openNodeCollapsed();
-  }, [createPage, docId, docsService, openNodeCollapsed]);
+  }, [createPage, docId, docsService, openNodeCollapsed, workspaceService]);
 };
 
 export const useNavigationPanelDocNodeOperations = (docId: string) => {

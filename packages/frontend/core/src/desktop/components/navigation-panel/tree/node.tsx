@@ -13,6 +13,7 @@ import {
   useDraggable,
   useDropTarget,
 } from '@affine/component';
+import { SidebarEditActionContext } from '@affine/core/components/eclipses/sidebar-config/edit-context';
 import { Guard } from '@affine/core/components/guard';
 import { AppSidebarService } from '@affine/core/modules/app-sidebar';
 import { ExplorerIconService } from '@affine/core/modules/explorer-icon/services/explorer-icon';
@@ -207,6 +208,8 @@ export const NavigationPanelTreeNode = ({
   const t = useI18n();
   const cid = useId();
   const context = useContext(NavigationPanelTreeContext);
+  // EclipSes: delete button of the sidebar configuration mode
+  const editAction = useContext(SidebarEditActionContext);
   const level = context?.level ?? 0;
   // If no onClick or to is provided, clicking on the node will toggle the collapse state
   const clickForCollapse = !onClick && !to && !disabled;
@@ -468,6 +471,7 @@ export const NavigationPanelTreeNode = ({
       <div className={styles.itemMain}>
         <div className={styles.itemContent}>{rawName}</div>
         {postfix}
+        {editAction}
         <div
           className={styles.postfix}
           onClick={e => {
@@ -572,7 +576,10 @@ export const NavigationPanelTreeNode = ({
           {childCount === 0 && !collapsed ? childrenPlaceholder : null}
         </div>
         <NavigationPanelTreeContext.Provider value={contextValue}>
-          {collapsed ? null : children}
+          {/* EclipSes: the action belongs to this row, not to its children */}
+          <SidebarEditActionContext.Provider value={null}>
+            {collapsed ? null : children}
+          </SidebarEditActionContext.Provider>
         </NavigationPanelTreeContext.Provider>
       </Collapsible.Content>
     </Collapsible.Root>

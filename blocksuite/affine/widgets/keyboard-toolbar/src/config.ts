@@ -384,7 +384,10 @@ const pageToolGroup: KeyboardToolPanelGroup = {
           .chain()
           .pipe(getSelectedModelsCommand)
           .pipe(({ selectedModels }) => {
-            const newDoc = createDefaultDoc(std.store.workspace);
+            // EclipSes: parentId gives it the parent's sub-page icon
+            const newDoc = createDefaultDoc(std.store.workspace, {
+              parentId: std.store.id,
+            });
             if (!selectedModels?.length) return;
             insertContent(std, selectedModels[0], REFERENCE_NODE, {
               reference: {
