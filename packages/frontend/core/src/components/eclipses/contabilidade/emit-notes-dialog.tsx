@@ -7,18 +7,18 @@ import * as styles from './accounting-panel.css';
 import { FilterMenu } from './filter-menu';
 import {
   type AccountingApi,
-  type Company,
   COMPANY_LABEL,
   currentMonth,
   errorMessage,
   type IssueRequest,
   money,
   monthLabel,
+  type NoteCompany,
   recentMonths,
 } from './use-accounting';
 
 const POLL_MS = 3_000;
-const COMPANIES: Company[] = ['MM', 'PAY', 'TRADES'];
+const COMPANIES: NoteCompany[] = ['MM', 'PAY', 'TRADES'];
 
 const STATUS_TEXT: Record<IssueRequest['status'], string> = {
   AWAITING_CONFIRMATION: 'Prévia pronta. Confira e confirme.',

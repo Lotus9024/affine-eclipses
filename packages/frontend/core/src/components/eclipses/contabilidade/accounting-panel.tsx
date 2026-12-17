@@ -1,6 +1,8 @@
 // EclipSes: página "Contabilidade" (tipo `contabilidade`) do workspace privado do dono. Mostra o
 // saldo e o caixa de cada empresa na AbacatePay, o caixa total e a diferença "sem dono", o botão
-// "Emitir notas", as notas emitidas (XML/PDF e ZIP do mês) e as transações das três empresas.
+// "Emitir notas", as notas emitidas (XML/PDF e ZIP do mês) e as transações das empresas. Empresa
+// fora da conta AbacatePay compartilhada (`sharedAccount: false`, hoje a RoViolet) aparece à parte e
+// não entra no caixa total nem no "sem dono".
 // Só o dono do workspace vê o painel; o servidor confere de novo em cada rota.
 import { Button, Tooltip } from '@affine/component';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -22,6 +24,7 @@ import {
   monthLabel,
   type Note,
   NOTE_STATUS_LABEL,
+  type NoteCompany,
   type Overview,
   recentMonths,
   type Transaction,
@@ -38,15 +41,26 @@ const Money = ({ cents }: { cents: number | null }) => (
   </span>
 );
 
+// Um servidor ainda sem a RoViolet não manda `sharedAccount`: sem o campo, a empresa é da conta
+// compartilhada, como sempre foi.
+const isShared = (item: CompanySummary) => item.sharedAccount !== false;
+
 const CompanyCard = ({ item }: { item: CompanySummary }) => (
-  <div className={styles.card}>
+  <div
+    className={styles.card}
+    data-separate={isShared(item) ? undefined : 'true'}
+  >
     <span className={styles.cardLabel}>{COMPANY_LABEL[item.company]}</span>
     {item.ok ? (
       <>
         <span className={styles.cardValue}>
           <Money cents={item.saldoCents} />
         </span>
-        <span className={styles.cardCaption}>Saldo na AbacatePay</span>
+        <span className={styles.cardCaption}>
+          {isShared(item)
+            ? 'Saldo na AbacatePay'
+            : 'Saldo pelos livros (conta separada)'}
+        </span>
         <span className={styles.cardLine}>
           <span>Caixa</span>
           <Money cents={item.caixaCents} />
@@ -69,13 +83,28 @@ const CompanyCard = ({ item }: { item: CompanySummary }) => (
   </div>
 );
 
-const TotalCard = ({ overview }: { overview: Overview }) => (
-  <div className={styles.card} data-total="true">
+const TotalCard = ({
+  overview,
+  shared,
+  separate,
+}: {
+  overview: Overview;
+  /** empresas na grade (conta compartilhada) e fora dela */
+  shared: number;
+  separate: number;
+}) => (
+  <div
+    className={styles.card}
+    data-total="true"
+    data-wide={shared > 3 ? 'true' : undefined}
+  >
     <span className={styles.cardLabel}>Caixa total</span>
     <span className={styles.cardValue}>
       <Money cents={overview.caixaTotalCents} />
     </span>
-    <span className={styles.cardCaption}>Soma dos caixas</span>
+    <span className={styles.cardCaption}>
+      {separate > 0 ? 'Soma dos caixas na conta AbacatePay' : 'Soma dos caixas'}
+    </span>
     <span className={styles.cardLine}>
       <span>Saldo real AbacatePay</span>
       <Money cents={overview.abacateRealBalanceCents} />
@@ -104,7 +133,7 @@ const statusTone = (status: string) =>
         : undefined;
 
 const companiesOf = (note: Note) =>
-  (Object.keys(note.companyCents) as Company[])
+  (Object.keys(note.companyCents) as NoteCompany[])
     .filter(company => (note.companyCents[company] ?? 0) > 0)
     .map(company => COMPANY_SHORT[company])
     .join(' + ');
@@ -344,9 +373,12 @@ const PERIODS: Array<{ value: string; label: string; days: number | null }> = [
 const TransactionsSection = ({
   api,
   reloadKey,
+  companies,
 }: {
   api: ReturnType<typeof useAccountingApi>;
   reloadKey: number;
+  /** empresas do filtro (as do painel; empresa desligada não entra) */
+  companies: Company[];
 }) => {
   const [company, setCompany] = useState('');
   const [kind, setKind] = useState('');
@@ -406,7 +438,7 @@ const TransactionsSection = ({
             onChange={setCompany}
             options={[
               { value: '', label: 'Todas as empresas' },
-              ...(Object.keys(COMPANY_LABEL) as Company[]).map(value => ({
+              ...companies.map(value => ({
                 value,
                 label: COMPANY_LABEL[value],
               })),
@@ -545,11 +577,22 @@ const AccountingContent = () => {
 
   const emitter = overview?.emitter;
   const ordered = useMemo(() => {
-    const order: Company[] = ['TRADES', 'PAY', 'MM'];
+    const order: Company[] = ['TRADES', 'PAY', 'MM', 'ROVIOLET'];
     return [...(overview?.companies ?? [])].sort(
       (a, b) => order.indexOf(a.company) - order.indexOf(b.company)
     );
   }, [overview]);
+  const shared = ordered.filter(isShared);
+  const separate = ordered.filter(item => !isShared(item));
+  // filtro "Empresa": só as que o painel mostra (todas enquanto o resumo não chega)
+  const filterCompanies = useMemo(
+    () =>
+      (Object.keys(COMPANY_LABEL) as Company[]).filter(
+        company =>
+          !overview || overview.companies.some(item => item.company === company)
+      ),
+    [overview]
+  );
 
   return (
     <div className={styles.root}>
@@ -592,19 +635,41 @@ const AccountingContent = () => {
         <div className={styles.cards}>
           {overview ? (
             <>
-              {ordered.map(item => (
+              {shared.map(item => (
                 <CompanyCard key={item.company} item={item} />
               ))}
-              <TotalCard overview={overview} />
+              <TotalCard
+                overview={overview}
+                shared={shared.length}
+                separate={separate.length}
+              />
             </>
           ) : (
             <span className={styles.muted}>Carregando…</span>
           )}
         </div>
+
+        {separate.length > 0 && (
+          <>
+            <span className={styles.muted}>
+              Fora da conta AbacatePay compartilhada: não entra no Caixa total
+              nem no “Sem dono”.
+            </span>
+            <div className={styles.separateCards}>
+              {separate.map(item => (
+                <CompanyCard key={item.company} item={item} />
+              ))}
+            </div>
+          </>
+        )}
       </section>
 
       <NotesSection api={api} reloadKey={notesKey} />
-      <TransactionsSection api={api} reloadKey={txKey} />
+      <TransactionsSection
+        api={api}
+        reloadKey={txKey}
+        companies={filterCompanies}
+      />
 
       <EmitNotesDialog
         open={dialogOpen}

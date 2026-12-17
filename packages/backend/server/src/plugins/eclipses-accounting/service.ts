@@ -1,24 +1,27 @@
-// EclipSes: painel da contabilidade geral — resumo das três empresas, transações unificadas,
-// prévia/confirmação da emissão e downloads das notas.
+// EclipSes: painel da contabilidade geral — resumo das empresas, transações unificadas,
+// prévia/confirmação da emissão e downloads das notas. As leituras das empresas (resumo, transações e
+// retiradas) ficam em `panel.ts`.
 import { randomUUID } from 'node:crypto';
 
 import { Injectable, Logger } from '@nestjs/common';
 
-import {
-  type EmitterClient,
-  EmitterRequestError,
-  type EmitterTransaction,
-  type SummaryResponse,
-} from './emitter-client';
+import { type EmitterClient, EmitterRequestError } from './emitter-client';
 import { noteAad } from './field-crypto';
 import { renderDanfse } from './nfse/danfse';
 import {
+  AccountingError,
+  COMPANY_LABEL,
+  readOverview,
+  readTransactions,
+  readWithdrawals,
+} from './panel';
+import {
   type BillableItem,
-  COMPANIES,
   type Company,
   isMonth,
   mergePreviews,
   monthStatus,
+  type NoteCompany,
   planGrouped,
   type PlannedNote,
   uniqueItems,
@@ -30,31 +33,13 @@ import {
   type IssuedNote,
   type IssueRequest,
 } from './store';
-import { decodeCursor, encodeCursor, mergePages } from './transactions';
+import { renderWithdrawalsPdf } from './withdrawals-pdf';
 import { EclipsesAccountingWorker } from './worker';
-import { monthRange, renderWithdrawalsPdf } from './withdrawals-pdf';
 import { buildZip } from './zip';
 
 const PREVIEW_TTL_MS = 15 * 60_000;
 
-export const COMPANY_LABEL: Record<Company, string> = {
-  MM: 'EclipSe MM',
-  PAY: 'EclipSePay',
-  TRADES: 'EclipSe TradeS',
-};
-
-/** Erro de negócio com código e status HTTP, devolvido ao painel. */
-export class AccountingError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly status = 400,
-    readonly extra?: Record<string, unknown>
-  ) {
-    super(message);
-    this.name = 'AccountingError';
-  }
-}
+export { AccountingError };
 
 function maskDocument(document: string): string {
   const digits = document.replace(/\D/g, '');
@@ -95,66 +80,8 @@ export class EclipsesAccountingService {
   }
 
   async overview() {
-    const clients = this.runtime.clients();
-    const results = await Promise.all(
-      COMPANIES.map(async company => {
-        const client = clients[company];
-        if (!client)
-          return {
-            company,
-            configured: false,
-            summary: null,
-            error: 'NOT_CONFIGURED',
-          };
-        try {
-          return {
-            company,
-            configured: true,
-            summary: await client.summary(),
-            error: null,
-          };
-        } catch (error) {
-          return {
-            company,
-            configured: true,
-            summary: null as SummaryResponse | null,
-            error:
-              error instanceof EmitterRequestError
-                ? (error.code ??
-                  (error.status ? `HTTP_${error.status}` : error.reason))
-                : 'UNAVAILABLE',
-          };
-        }
-      })
-    );
-    const companies = results.map(result => ({
-      company: result.company,
-      label: COMPANY_LABEL[result.company],
-      configured: result.configured,
-      ok: !!result.summary,
-      error: result.error,
-      asOf: result.summary?.asOf ?? null,
-      saldoCents: result.summary?.abacate.saldoCents ?? null,
-      clientesCents: result.summary?.abacate.clientesCents ?? null,
-      caixaCents: result.summary?.abacate.caixaCents ?? null,
-    }));
-    const complete = companies.every(item => item.ok);
-    const sum = (key: 'saldoCents' | 'caixaCents') =>
-      companies.reduce((total, item) => total + (item[key] ?? 0), 0);
-    const real =
-      results.find(
-        result =>
-          result.summary &&
-          typeof result.summary.abacateRealBalanceCents === 'number'
-      )?.summary?.abacateRealBalanceCents ?? null;
     return {
-      companies,
-      complete,
-      caixaTotalCents: sum('caixaCents'),
-      saldoTotalCents: sum('saldoCents'),
-      abacateRealBalanceCents: real,
-      // diferença só com as três empresas lidas: senão ela mistura falta de dado com dinheiro
-      semDonoCents: complete && real !== null ? real - sum('saldoCents') : null,
+      ...(await readOverview(this.runtime.clients())),
       emitter: this.emitterInfo(),
       asOf: new Date().toISOString(),
     };
@@ -168,53 +95,7 @@ export class EclipsesAccountingService {
     limit: number;
     cursor?: string;
   }) {
-    const clients = this.runtime.clients();
-    const decoded = decodeCursor(input.cursor);
-    const targets = input.companies.filter(company => {
-      if (decoded && !decoded[company]) return false;
-      return !decoded?.[company]?.d;
-    });
-    const errors: Array<{ company: Company; error: string }> = [];
-    const pages = await Promise.all(
-      targets.map(async company => {
-        const state = decoded?.[company] ?? { c: null, s: 0, d: false };
-        const client = clients[company];
-        if (!client) {
-          errors.push({ company, error: 'NOT_CONFIGURED' });
-          return null;
-        }
-        try {
-          const page = await client.transactions({
-            from: input.from,
-            to: input.to,
-            kind: input.kind,
-            limit: input.limit,
-            cursor: state.c,
-          });
-          return { company, state, ...page };
-        } catch (error) {
-          errors.push({
-            company,
-            error:
-              error instanceof EmitterRequestError
-                ? (error.code ??
-                  (error.status ? `HTTP_${error.status}` : error.reason))
-                : 'UNAVAILABLE',
-          });
-          return null;
-        }
-      })
-    );
-    const ok = pages.filter((page): page is NonNullable<typeof page> => !!page);
-    const merged = mergePages(ok, input.limit);
-    return {
-      items: merged.items.map(item => ({
-        ...item,
-        companyLabel: COMPANY_LABEL[item.company],
-      })),
-      nextCursor: merged.next ? encodeCursor(merged.next) : null,
-      errors,
-    };
+    return readTransactions(this.runtime.clients(), input);
   }
 
   private requestDto(request: IssueRequest | null) {
@@ -253,7 +134,7 @@ export class EclipsesAccountingService {
   /** Itens faturáveis das empresas no mês, com o tomador validado e os já ligados marcados. */
   private async billable(
     month: string,
-    companies: Company[],
+    companies: NoteCompany[],
     environment: IssueRequest['environment']
   ): Promise<BillableItem[]> {
     const clients = this.runtime.clients();
@@ -336,7 +217,7 @@ export class EclipsesAccountingService {
         409,
         { request: this.requestDto(active) }
       );
-    const companies: Company[] = settings.tradesEnabled
+    const companies: NoteCompany[] = settings.tradesEnabled
       ? ['MM', 'PAY', 'TRADES']
       : ['MM', 'PAY'];
     const items = await this.billable(month, companies, settings.environment);
@@ -575,59 +456,15 @@ export class EclipsesAccountingService {
   }
 
   /**
-   * PDF com as retiradas de sócio do mês das três empresas. Nunca sai parcial: se uma empresa não
-   * responde, devolve erro em vez de um total errado.
+   * PDF com as retiradas de sócio do mês das empresas. Nunca sai parcial: se uma empresa não
+   * responde, devolve erro em vez de um total errado (regras em `readWithdrawals`).
    */
   async withdrawalsPdf(month: unknown) {
     if (!isMonth(month) || month > new Date().toISOString().slice(0, 7))
       throw new AccountingError('INVALID_MONTH', 'Informe o mês como AAAA-MM.');
-    const clients = this.runtime.clients();
-    const range = monthRange(month);
-    const companies = await Promise.all(
-      COMPANIES.map(async company => {
-        const client = clients[company];
-        if (!client)
-          throw new AccountingError(
-            'UNAVAILABLE',
-            `${COMPANY_LABEL[company]} não está configurada.`,
-            503
-          );
-        const items: EmitterTransaction[] = [];
-        let cursor: string | null = null;
-        try {
-          for (let page = 0; page < 50; page++) {
-            const result = await client.transactions({
-              from: range.from,
-              to: range.to,
-              kind: 'PARTNER_WITHDRAWAL',
-              limit: 200,
-              cursor,
-            });
-            items.push(
-              ...result.items.filter(item => item.kind === 'PARTNER_WITHDRAWAL')
-            );
-            cursor = result.nextCursor;
-            if (!cursor) break;
-          }
-        } catch (error) {
-          this.logger.warn(
-            `withdrawals ${company} failed: ${error instanceof EmitterRequestError ? (error.code ?? error.reason) : String(error)}`
-          );
-          throw new AccountingError(
-            'UNAVAILABLE',
-            `Sem resposta da ${COMPANY_LABEL[company]}. Tente de novo em instantes.`,
-            503
-          );
-        }
-        if (cursor)
-          throw new AccountingError(
-            'UNAVAILABLE',
-            `Retiradas demais na ${COMPANY_LABEL[company]} para um PDF.`,
-            503
-          );
-        return { company, items };
-      })
-    );
+    const companies = await readWithdrawals(this.runtime.clients(), month, {
+      warn: message => this.logger.warn(message),
+    });
     const data = await renderWithdrawalsPdf({
       month,
       generatedAt: new Date(),
