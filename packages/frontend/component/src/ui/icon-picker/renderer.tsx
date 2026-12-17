@@ -34,7 +34,10 @@ export const IconRenderer = ({
           height: '1em',
           borderRadius: '22%',
           objectFit: 'cover',
-          display: 'block',
+          // EclipSes: inline-block — com block a imagem quebrava a linha das
+          // menções de página (ícone em cima do nome)
+          display: 'inline-block',
+          verticalAlign: '-0.15em',
         }}
       />
     );

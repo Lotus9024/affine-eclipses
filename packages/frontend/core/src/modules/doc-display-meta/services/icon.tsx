@@ -22,11 +22,13 @@ export const getDocIconComponentLit = (icon: IconData) => {
         ${litIcons[`${icon.name}Icon` as keyof typeof litIcons]()}
       </div>`;
     }
+    // EclipSes: inline-block — com display:block a imagem quebrava a linha da
+    // menção (o ícone ficava em cima do nome da página)
     if (icon.type === IconType.Image) {
       return html`<img
         src=${icon.url}
         alt=""
-        style="width: 1em; height: 1em; border-radius: 22%; object-fit: cover; display: block;"
+        style="width: 1em; height: 1em; border-radius: 22%; object-fit: cover; display: inline-block; vertical-align: -0.15em;"
       />`;
     }
     return null;
