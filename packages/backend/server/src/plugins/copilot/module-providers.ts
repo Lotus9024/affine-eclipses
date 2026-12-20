@@ -17,6 +17,7 @@ import {
 } from './embedding';
 import { CopilotEmbeddingRealtimeProvider } from './embedding/realtime';
 import { EclipsesBrandAccess } from './mcp/brand-access';
+import { EclipsesSharedFolders } from './mcp/shared-folders';
 import { WorkspaceMcpProvider } from './mcp/provider';
 import { WorkspaceMcpData } from './mcp/workspace-data';
 import { PromptService } from './prompt';
@@ -122,6 +123,7 @@ export const COPILOT_MCP_PROVIDERS = [
   WorkspaceMcpProvider,
   WorkspaceMcpData,
   EclipsesBrandAccess,
+  EclipsesSharedFolders,
 ];
 
 export const COPILOT_KERNEL_PROVIDERS = [

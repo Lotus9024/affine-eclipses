@@ -32,6 +32,7 @@ import { DocReader } from '../doc/reader';
 import { PermissionAccess } from '../permission';
 import { CommentAttachmentStorage, WorkspaceBlobStorage } from '../storage';
 import { DocID } from '../utils/doc';
+import { eclipsesBlobPartners } from './eclipses-blob-fallback';
 
 @Controller('/api/workspaces')
 export class WorkspacesController {
@@ -116,8 +117,19 @@ export class WorkspacesController {
     if (!canReadWorkspace && !canReadSharedWorkspaceBlobs) {
       throw new SpaceAccessDenied({ spaceId: workspaceId });
     }
+    // EclipSes: a blob of a shared folder page may live in the linked workspace
+    let blobWorkspaceId = workspaceId;
+    const partners = eclipsesBlobPartners(workspaceId);
+    if (partners.length && !(await this.storage.head(workspaceId, name))) {
+      for (const partner of partners) {
+        if (await this.storage.head(partner, name)) {
+          blobWorkspaceId = partner;
+          break;
+        }
+      }
+    }
     const { body, metadata, redirectUrl } = await this.storage.get(
-      workspaceId,
+      blobWorkspaceId,
       name,
       true
     );

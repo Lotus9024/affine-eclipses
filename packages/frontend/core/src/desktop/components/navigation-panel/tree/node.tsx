@@ -78,6 +78,8 @@ export interface BaseNavigationPanelTreeNodeProps {
   onClick?: () => void;
   to?: To;
   postfix?: React.ReactNode;
+  /** EclipSes: small mark right after the name (e.g. shared folder) */
+  nameSuffix?: React.ReactNode;
   operations?: NodeOperation[];
   childrenOperations?: NodeOperation[];
   childrenPlaceholder?: React.ReactNode;
@@ -195,6 +197,7 @@ export const NavigationPanelTreeNode = ({
   reorderable = true,
   operations = EMPTY_OPERATIONS,
   postfix,
+  nameSuffix,
   childrenOperations = EMPTY_OPERATIONS,
   childrenPlaceholder,
   linkComponent: LinkComponent = WorkbenchLink,
@@ -469,7 +472,15 @@ export const NavigationPanelTreeNode = ({
       </div>
 
       <div className={styles.itemMain}>
-        <div className={styles.itemContent}>{rawName}</div>
+        {nameSuffix ? (
+          <>
+            <div className={styles.itemContentFit}>{rawName}</div>
+            <div className={styles.nameSuffix}>{nameSuffix}</div>
+            <div className={styles.nameSpacer} />
+          </>
+        ) : (
+          <div className={styles.itemContent}>{rawName}</div>
+        )}
         {postfix}
         {editAction}
         <div

@@ -12,6 +12,10 @@ import {
 import { usePageHelper } from '@affine/core/blocksuite/block-suite-page-list/utils';
 import { useFolderHidden } from '@affine/core/components/eclipses/folder-hidden';
 import { useFolderPage } from '@affine/core/components/eclipses/folder-page';
+import {
+  SharedFolderBadge,
+  useSharedFolderOperation,
+} from '@affine/core/components/eclipses/shared-folders';
 import { ChildIconMenuItem } from '@affine/core/components/eclipses/sidebar-config/child-icon';
 import { SidebarEditActionProvider } from '@affine/core/components/eclipses/sidebar-config/sidebar-config';
 import { WorkspaceDialogService } from '@affine/core/modules/dialogs';
@@ -225,6 +229,9 @@ const NavigationPanelFolderNodeFolder = ({
     [navigationPanelService, path]
   );
   const [newFolderId, setNewFolderId] = useState<string | null>(null);
+  // EclipSes: folder shared with another workspace
+  const sharedFolder = useSharedFolderOperation(node.id, name ?? '');
+  const sharedMenuItem = sharedFolder.menuItem;
 
   const { createPage } = usePageHelper(
     workspaceService.workspace.docCollection
@@ -762,6 +769,8 @@ const NavigationPanelFolderNodeFolder = ({
         index: 200,
         view: node.id ? <FavoriteFolderOperation id={node.id} /> : null,
       },
+      // EclipSes: share the folder with another workspace / stop the sync
+      ...(sharedMenuItem ? [{ index: 201, view: sharedMenuItem }] : []),
 
       {
         index: 9999,
@@ -787,6 +796,7 @@ const NavigationPanelFolderNodeFolder = ({
     handleDelete,
     handleNewDoc,
     node,
+    sharedMenuItem,
     t,
   ]);
 
@@ -835,48 +845,61 @@ const NavigationPanelFolderNodeFolder = ({
   );
 
   return (
-    <NavigationPanelTreeNode
-      icon={NavigationPanelFolderIcon}
-      name={name}
-      dndData={dndData}
-      onDrop={handleDropOnFolder}
-      defaultRenaming={defaultRenaming}
-      renameable
-      extractEmojiAsIcon={enableEmojiIcon}
-      reorderable={reorderable}
-      collapsed={collapsed}
-      setCollapsed={handleCollapsedChange}
-      to={folderPage ? `/${folderPage.docId}` : undefined}
-      active={!!folderPage && currentDocId === folderPage.docId}
-      onClick={folderPage && collapsed ? () => setCollapsed(false) : undefined}
-      onRename={handleRename}
-      operations={finalOperations}
-      canDrop={handleCanDrop}
-      childrenPlaceholder={
-        <FolderEmpty canDrop={handleCanDrop} onDrop={handleDropOnPlaceholder} />
-      }
-      dropEffect={handleDropEffect}
-      data-testid={`navigation-panel-folder-${node.id}`}
-      explorerIconConfig={node.id ? { where: 'folder', id: node.id } : null}
-    >
-      {children.map(child => (
-        // EclipSes: delete button of the sidebar configuration mode
-        <SidebarEditActionProvider key={child.id} node={child}>
-          <NavigationPanelFolderNode
-            nodeId={child.id as string}
-            defaultRenaming={child.id === newFolderId}
-            onDrop={handleDropOnChildren}
-            operations={childrenOperations}
-            dropEffect={handleDropEffectOnChildren}
-            canDrop={handleChildrenCanDrop}
-            location={{
-              at: 'navigation-panel:organize:folder-node',
-              nodeId: child.id as string,
-            }}
-            parentPath={path}
+    <>
+      <NavigationPanelTreeNode
+        icon={NavigationPanelFolderIcon}
+        name={name}
+        nameSuffix={
+          sharedFolder.link ? (
+            <SharedFolderBadge link={sharedFolder.link} />
+          ) : undefined
+        }
+        dndData={dndData}
+        onDrop={handleDropOnFolder}
+        defaultRenaming={defaultRenaming}
+        renameable
+        extractEmojiAsIcon={enableEmojiIcon}
+        reorderable={reorderable}
+        collapsed={collapsed}
+        setCollapsed={handleCollapsedChange}
+        to={folderPage ? `/${folderPage.docId}` : undefined}
+        active={!!folderPage && currentDocId === folderPage.docId}
+        onClick={
+          folderPage && collapsed ? () => setCollapsed(false) : undefined
+        }
+        onRename={handleRename}
+        operations={finalOperations}
+        canDrop={handleCanDrop}
+        childrenPlaceholder={
+          <FolderEmpty
+            canDrop={handleCanDrop}
+            onDrop={handleDropOnPlaceholder}
           />
-        </SidebarEditActionProvider>
-      ))}
-    </NavigationPanelTreeNode>
+        }
+        dropEffect={handleDropEffect}
+        data-testid={`navigation-panel-folder-${node.id}`}
+        explorerIconConfig={node.id ? { where: 'folder', id: node.id } : null}
+      >
+        {children.map(child => (
+          // EclipSes: delete button of the sidebar configuration mode
+          <SidebarEditActionProvider key={child.id} node={child}>
+            <NavigationPanelFolderNode
+              nodeId={child.id as string}
+              defaultRenaming={child.id === newFolderId}
+              onDrop={handleDropOnChildren}
+              operations={childrenOperations}
+              dropEffect={handleDropEffectOnChildren}
+              canDrop={handleChildrenCanDrop}
+              location={{
+                at: 'navigation-panel:organize:folder-node',
+                nodeId: child.id as string,
+              }}
+              parentPath={path}
+            />
+          </SidebarEditActionProvider>
+        ))}
+      </NavigationPanelTreeNode>
+      {sharedFolder.dialog}
+    </>
   );
 };

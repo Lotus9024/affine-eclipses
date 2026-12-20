@@ -13,6 +13,7 @@ import { IndexerModule } from '../indexer';
 import { CopilotController } from './controller';
 import { CopilotFeatureGuard, CopilotFeatureService } from './feature';
 import { EclipsesBrandAccessController } from './mcp/brand-access-controller';
+import { EclipsesSharedFoldersController } from './mcp/shared-folders-controller';
 import { WorkspaceMcpController } from './mcp/controller';
 import { McpCredentialService } from './mcp/credential';
 import { EclipsesFilesController } from './mcp/files-controller';
@@ -88,6 +89,7 @@ export class CopilotApiModule {}
     WorkspaceMcpController,
     EclipsesFilesController,
     EclipsesBrandAccessController,
+    EclipsesSharedFoldersController,
   ],
 })
 export class CopilotModule {}

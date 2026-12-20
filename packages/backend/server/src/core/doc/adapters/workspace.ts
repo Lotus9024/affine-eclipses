@@ -32,6 +32,14 @@ declare global {
       docId: string;
       blob: Buffer;
     };
+    // EclipSes: every stored update of a workspace doc (shared folders mirror
+    // them into the linked workspace — plugins/copilot/mcp/shared-folders.ts)
+    'eclipses.doc.pushed': {
+      workspaceId: string;
+      docId: string;
+      updates: Uint8Array[];
+      editorId?: string;
+    };
   }
 }
 
@@ -55,7 +63,10 @@ export class PgWorkspaceDocStorageAdapter extends DocStorageAdapter {
     workspaceId: string,
     docId: string,
     updates: Uint8Array[],
-    editorId?: string
+    editorId?: string,
+    // EclipSes: true for the copies written by the shared folder mirror, so
+    // they are not mirrored back
+    mirrored = false
   ) {
     if (!updates.length) {
       return 0;
@@ -117,6 +128,14 @@ export class PgWorkspaceDocStorageAdapter extends DocStorageAdapter {
           workspaceId,
           docId,
           editor: editorId,
+        });
+      }
+      if (!mirrored) {
+        this.event.emitDetached('eclipses.doc.pushed', {
+          workspaceId,
+          docId,
+          updates,
+          editorId,
         });
       }
     } catch (e) {

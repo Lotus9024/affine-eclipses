@@ -69,6 +69,20 @@ export const itemContent = style({
   color: cssVarV2('text/primary'),
   lineHeight: cssVar('lineHeight'),
 });
+// EclipSes: name that only takes its own width, so a mark can follow it
+export const itemContentFit = style([
+  itemContent,
+  { flex: '0 1 auto', minWidth: 0 },
+]);
+export const nameSuffix = style({
+  display: 'flex',
+  alignItems: 'center',
+  flexShrink: 0,
+  marginLeft: -8,
+  color: cssVarV2('icon/secondary'),
+  fontSize: 14,
+});
+export const nameSpacer = style({ flex: 1, minWidth: 0 });
 export const postfix = style({
   display: 'flex',
   alignItems: 'center',
