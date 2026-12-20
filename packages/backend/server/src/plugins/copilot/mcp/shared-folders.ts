@@ -14,18 +14,20 @@
 // - a full pass (content diff included) runs when the link is created, after
 //   the server starts and every hour, to repair anything missed.
 // Stopping the sync keeps the copies in both workspaces.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, WorkspaceMemberStatus } from '@prisma/client';
 import * as Y from 'yjs';
 
 import { EventBus, OnEvent } from '../../../base';
 import { PgWorkspaceDocStorageAdapter } from '../../../core/doc';
 import { setEclipsesBlobPartners } from '../../../core/workspaces/eclipses-blob-fallback';
-import { Models } from '../../../models';
+import { WorkspaceBlobStorage } from '../../../core/storage';
+import { Models, WorkspaceRole } from '../../../models';
 import { orderKeyBetween } from './fractional-indexing';
+import type { WorkspaceMcpToolDefinition } from './provider';
 import { tableDelete, tableRows, tableUpsert } from './workspace-data';
 
 const MAX_LINK_DEPTH = 6;
@@ -328,6 +330,43 @@ export function linkedPageIds(doc: Y.Doc): Set<string> {
   return out;
 }
 
+function normalizeName(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Blob keys used by a page: images, attachments and other file blocks. */
+function blobKeysOf(doc: Y.Doc): Set<string> {
+  const keys = new Set<string>();
+  const blocks = doc.getMap<unknown>('blocks');
+  for (const block of blocks.values()) {
+    if (!(block instanceof Y.Map)) continue;
+    for (const field of ['prop:sourceId', 'prop:blobId', 'prop:background']) {
+      const value = block.get(field);
+      if (typeof value === 'string' && value && !value.includes('/')) {
+        keys.add(value);
+      }
+    }
+  }
+  return keys;
+}
+
+async function streamToBuffer(body: unknown): Promise<Buffer> {
+  if (Buffer.isBuffer(body)) return body;
+  if (body instanceof Uint8Array) return Buffer.from(body);
+  const chunks: Buffer[] = [];
+  for await (const chunk of body as AsyncIterable<Uint8Array | string>) {
+    chunks.push(
+      typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk)
+    );
+  }
+  return Buffer.concat(chunks);
+}
+
 // --------------------------------------------------------------- service ---
 
 @Injectable()
@@ -344,7 +383,8 @@ export class EclipsesSharedFolders implements OnModuleInit {
     private readonly storage: PgWorkspaceDocStorageAdapter,
     private readonly db: PrismaClient,
     private readonly models: Models,
-    private readonly event: EventBus
+    private readonly event: EventBus,
+    private readonly blobs: WorkspaceBlobStorage
   ) {}
 
   onModuleInit() {
@@ -947,6 +987,386 @@ export class EclipsesSharedFolders implements OnModuleInit {
     }
   }
 
+  // ---------------------------------------------------------- split brand ---
+
+  /**
+   * Moves a top sidebar folder (a brand) into a new workspace of its own: the
+   * workspace is created (same owner, folder icon as its logo), the folder is
+   * copied with the shared-folder pass (sub-folders, pages, sub-pages, icons,
+   * properties, content), then the files, the employees of the brand (their
+   * clock, agenda and ticket assignments) and their accounts as members. With
+   * `removeFromSource` the pages go to the trash of the source workspace and
+   * the folder and the brand employees leave it.
+   */
+  async splitFolder(
+    sourceWorkspaceId: string,
+    folderId: string,
+    ownerId: string,
+    opts: { name?: string; dryRun?: boolean; removeFromSource?: boolean }
+  ) {
+    await this.ready;
+    const A = sourceWorkspaceId;
+    const folders = await this.loadOrEmpty(A, this.tableDocId(A, 'folders'));
+    const rows = folderRows(folders.doc);
+    folders.doc.destroy();
+    const tree = subtreeOf(rows, folderId);
+    if (!tree.root) throw new Error('Pasta não encontrada');
+    if (tree.root.parentId) throw new Error('Use uma pasta do topo (marca)');
+    if (this.links.some(l => l.folderId === folderId)) {
+      throw new Error(
+        'Esta pasta está sincronizada; pare a sincronização antes'
+      );
+    }
+    const brand = tree.root.data;
+    const name = (opts.name ?? brand).trim() || brand;
+    const brandKey = normalizeName(brand);
+
+    const employeesDoc = await this.loadOrEmpty(
+      A,
+      this.tableDocId(A, 'employees')
+    );
+    const employees = (
+      tableRows(employeesDoc.doc) as Record<string, unknown>[]
+    ).filter(e => normalizeName(String(e.brand ?? '')) === brandKey);
+    employeesDoc.doc.destroy();
+    const employeeIds = new Set(employees.map(e => String(e.id)));
+    const userIds = [
+      ...new Set(
+        employees
+          .map(e => (typeof e.userId === 'string' ? e.userId : ''))
+          .filter(id => id && id !== ownerId)
+      ),
+    ];
+
+    if (opts.dryRun) {
+      const docs = await this.collectDocs(A, rows, folderId);
+      return {
+        dry_run: true,
+        brand,
+        name,
+        folders: [...tree.inside.values()].filter(r => r.type === 'folder')
+          .length,
+        sidebar_pages: [...tree.inside.values()].filter(r => r.type === 'doc')
+          .length,
+        pages_with_subpages: docs.size,
+        employees: employees.map(e => e.name),
+        members_to_add: userIds.length,
+        remove_from_source: !!opts.removeFromSource,
+      };
+    }
+
+    // ---- the workspace
+    const workspace = await this.models.workspace.create(ownerId);
+    const B = workspace.id;
+    await this.models.workspace.update(B, {
+      name,
+      enableDocEmbedding: false,
+    });
+    const root = new Y.Doc();
+    const meta = root.getMap<unknown>('meta');
+    meta.set('name', name);
+    meta.set('pages', new Y.Array<unknown>());
+    await this.push(B, B, [Y.encodeStateAsUpdate(root)]);
+    root.destroy();
+
+    // ---- folder, pages and content (one full shared-folder pass)
+    const id = randomUUID();
+    await this.db.$executeRawUnsafe(
+      `INSERT INTO eclipses_shared_folders
+        (id, source_workspace_id, target_workspace_id, folder_id, created_by)
+       VALUES ($1, $2, $3, $4, $5)`,
+      id,
+      A,
+      B,
+      folderId,
+      ownerId
+    );
+    await this.reload();
+    const link = this.links.find(l => l.id === id)!;
+    await this.enqueue(link.id, () =>
+      this.syncLink(link, {
+        changedWorkspaceId: A,
+        recomputeAll: true,
+        contentAll: true,
+      })
+    );
+    const docs = new Set(this.docSets.get(link.id) ?? []);
+    // the copy stands alone from here on
+    await this.remove(link.id);
+
+    // ---- files used by the pages, icons and employee photos
+    const blobKeys = new Set<string>();
+    for (const docId of docs) {
+      const loaded = await this.load(B, docId);
+      if (!loaded) continue;
+      for (const key of blobKeysOf(loaded.doc)) blobKeys.add(key);
+      loaded.doc.destroy();
+    }
+    const urlPrefix = `/api/workspaces/${A}/blobs/`;
+    const rewrite = (value: unknown): unknown => {
+      if (typeof value === 'string') {
+        if (!value.includes(urlPrefix)) return value;
+        const key = value.split(urlPrefix)[1]?.split(/[?#"]/)[0];
+        if (key) blobKeys.add(decodeURIComponent(key));
+        return value.split(urlPrefix).join(`/api/workspaces/${B}/blobs/`);
+      }
+      if (Array.isArray(value)) return value.map(rewrite);
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(
+          Object.entries(value).map(([k, v]) => [k, rewrite(v)])
+        );
+      }
+      return value;
+    };
+
+    // icons of the new workspace point at its own files
+    const icons = await this.loadOrEmpty(B, this.tableDocId(B, 'explorerIcon'));
+    let logoKey: string | null = null;
+    for (const row of tableRows(icons.doc) as Record<string, unknown>[]) {
+      const next = rewrite(row.icon);
+      if (stable(next) !== stable(row.icon)) {
+        tableUpsert(icons.doc, String(row.id), { icon: next });
+      }
+      if (row.id === `folder:${folderId}`) {
+        const url = (next as { url?: string } | null)?.url;
+        const key = url
+          ?.split(`/api/workspaces/${B}/blobs/`)[1]
+          ?.split(/[?#]/)[0];
+        if (key) logoKey = decodeURIComponent(key);
+        // icons picked from a file are stored inline (data URL)
+        const inline = url?.match(/^data:image\/[\w.+-]+;base64,(.+)$/);
+        if (inline) {
+          const bytes = Buffer.from(inline[1], 'base64');
+          logoKey = createHash('sha256')
+            .update(bytes)
+            .digest('base64')
+            .replace(/\+/g, '-')
+            .replace(/\//g, '_');
+          await this.blobs.put(B, logoKey, bytes);
+        }
+      }
+    }
+    await this.commit(icons);
+    icons.doc.destroy();
+
+    // ---- employees, their clock, agenda and ticket assignments
+    const copyTable = async (
+      table: string,
+      keep: (row: Record<string, unknown>) => boolean
+    ) => {
+      const [from, to] = await Promise.all([
+        this.loadOrEmpty(A, this.tableDocId(A, table)),
+        this.loadOrEmpty(B, this.tableDocId(B, table)),
+      ]);
+      const copied: string[] = [];
+      for (const row of tableRows(from.doc) as Record<string, unknown>[]) {
+        if (!row.id || !keep(row)) continue;
+        tableUpsert(
+          to.doc,
+          String(row.id),
+          rewrite(row) as Record<string, unknown>
+        );
+        copied.push(String(row.id));
+      }
+      await this.commit(to);
+      from.doc.destroy();
+      to.doc.destroy();
+      return copied;
+    };
+    const byEmployee = (row: Record<string, unknown>) =>
+      employeeIds.has(String(row.employeeId ?? ''));
+    const byDoc = (row: Record<string, unknown>) =>
+      docs.has(String(row.docId ?? ''));
+    const copied = {
+      employees: await copyTable('employees', r =>
+        employeeIds.has(String(r.id))
+      ),
+      employeeTimeEntries: await copyTable('employeeTimeEntries', byEmployee),
+      employeeAgenda: await copyTable('employeeAgenda', byEmployee),
+      employeeAgendaChecks: await copyTable('employeeAgendaChecks', byEmployee),
+      pendencyAssignments: await copyTable('pendencyAssignments', byDoc),
+      docCustomPropertyInfo: await copyTable(
+        'docCustomPropertyInfo',
+        () => true
+      ),
+    };
+
+    let filesCopied = 0;
+    const filesMissing: string[] = [];
+    for (const key of blobKeys) {
+      try {
+        if (await this.blobs.head(B, key)) continue;
+        const { body } = await this.blobs.get(A, key);
+        if (!body) {
+          filesMissing.push(key);
+          continue;
+        }
+        await this.blobs.put(B, key, await streamToBuffer(body));
+        filesCopied++;
+      } catch (error) {
+        filesMissing.push(key);
+        this.logger.warn(`Blob ${key} not copied: ${(error as Error).message}`);
+      }
+    }
+
+    // logo of the workspace = the icon of the brand folder
+    if (logoKey && (await this.blobs.head(B, logoKey))) {
+      await this.models.workspace.update(B, { avatarKey: logoKey });
+      const rootB = await this.loadOrEmpty(B, B);
+      rootB.doc.getMap<unknown>('meta').set('avatar', logoKey);
+      await this.commit(rootB);
+      rootB.doc.destroy();
+    }
+
+    // ---- members: the brand employees with an account
+    const members: string[] = [];
+    for (const userId of userIds) {
+      try {
+        await this.models.workspaceUser.set(
+          B,
+          userId,
+          WorkspaceRole.Collaborator,
+          {
+            status: WorkspaceMemberStatus.Accepted,
+          }
+        );
+        members.push(userId);
+      } catch (error) {
+        this.logger.warn(
+          `Member ${userId} not added: ${(error as Error).message}`
+        );
+      }
+    }
+
+    // ---- out of the source workspace
+    let removed: Record<string, number> | null = null;
+    if (opts.removeFromSource) {
+      removed = await this.removeBrand(A, folderId, docs, employeeIds);
+    }
+
+    return {
+      dry_run: false,
+      workspace_id: B,
+      name,
+      pages: docs.size,
+      files_copied: filesCopied,
+      files_missing: filesMissing,
+      logo: logoKey,
+      copied: Object.fromEntries(
+        Object.entries(copied).map(([k, v]) => [k, v.length])
+      ),
+      members_added: members.length,
+      removed_from_source: removed,
+    };
+  }
+
+  /** Pages the split would take: the folder pages and their sub-pages. */
+  private async collectDocs(A: string, rows: FolderRow[], folderId: string) {
+    const tree = subtreeOf(rows, folderId);
+    const root = await this.loadOrEmpty(A, A);
+    const pages = pageEntries(root.doc);
+    root.doc.destroy();
+    const elsewhere = new Set(
+      rows
+        .filter(r => r.type === 'doc' && r.data && !tree.inside.has(r.id))
+        .map(r => r.data)
+    );
+    const docs = new Set(
+      [...tree.inside.values()]
+        .filter(r => r.type === 'doc' && r.data)
+        .map(r => r.data)
+    );
+    let next = [...docs];
+    for (let depth = 0; depth < MAX_LINK_DEPTH && next.length; depth++) {
+      const found: string[] = [];
+      for (const docId of next) {
+        const loaded = await this.load(A, docId);
+        if (!loaded) continue;
+        for (const linked of linkedPageIds(loaded.doc)) {
+          if (docs.has(linked) || elsewhere.has(linked) || !pages.has(linked)) {
+            continue;
+          }
+          docs.add(linked);
+          found.push(linked);
+        }
+        loaded.doc.destroy();
+      }
+      next = found;
+    }
+    return docs;
+  }
+
+  /** Trashes the brand pages and takes its folder and employees out. */
+  private async removeBrand(
+    A: string,
+    folderId: string,
+    docs: Set<string>,
+    employeeIds: Set<string>
+  ) {
+    const counts: Record<string, number> = {};
+    const now = Date.now();
+    const root = await this.loadOrEmpty(A, A);
+    let trashed = 0;
+    for (const page of pagesArray(root.doc).toArray()) {
+      if (!(page instanceof Y.Map)) continue;
+      if (!docs.has(String(page.get('id'))) || page.get('trash') === true) {
+        continue;
+      }
+      page.set('trash', true);
+      page.set('trashDate', now);
+      trashed++;
+    }
+    await this.commit(root);
+    root.doc.destroy();
+    counts.pages_trashed = trashed;
+
+    const folders = await this.loadOrEmpty(A, this.tableDocId(A, 'folders'));
+    const all = folderRows(folders.doc);
+    const tree = subtreeOf(all, folderId);
+    // one sidebar divider next to the folder goes with it
+    const top = all
+      .filter(r => !r.parentId)
+      .sort((a, b) => (a.index < b.index ? -1 : a.index > b.index ? 1 : 0));
+    const at = top.findIndex(r => r.id === folderId);
+    const divider =
+      top[at + 1]?.type === 'divider'
+        ? top[at + 1]
+        : top[at - 1]?.type === 'divider'
+          ? top[at - 1]
+          : null;
+    for (const id of [...tree.inside.keys(), folderId]) {
+      tableDelete(folders.doc, id, 'id');
+    }
+    if (divider) tableDelete(folders.doc, divider.id, 'id');
+    await this.commit(folders);
+    folders.doc.destroy();
+    counts.sidebar_rows_removed = tree.inside.size + 1;
+
+    const drop = async (
+      table: string,
+      match: (row: Record<string, unknown>) => boolean
+    ) => {
+      const loaded = await this.loadOrEmpty(A, this.tableDocId(A, table));
+      let n = 0;
+      for (const row of tableRows(loaded.doc) as Record<string, unknown>[]) {
+        if (!row.id || !match(row)) continue;
+        tableDelete(loaded.doc, String(row.id), 'id');
+        n++;
+      }
+      await this.commit(loaded);
+      loaded.doc.destroy();
+      counts[table] = n;
+    };
+    const byEmployee = (row: Record<string, unknown>) =>
+      employeeIds.has(String(row.employeeId ?? ''));
+    await drop('employees', r => employeeIds.has(String(r.id)));
+    await drop('employeeTimeEntries', byEmployee);
+    await drop('employeeAgenda', byEmployee);
+    await drop('employeeAgendaChecks', byEmployee);
+    await drop('pendencyAssignments', r => docs.has(String(r.docId ?? '')));
+    return counts;
+  }
+
   private async mergeTable(
     link: SharedFolderLink,
     table: string,
@@ -977,4 +1397,79 @@ export class EclipsesSharedFolders implements OnModuleInit {
       b.doc.destroy();
     }
   }
+}
+
+// ------------------------------------------------------------ MCP tool ---
+
+export function buildBrandSplitTools(ctx: {
+  userId: string;
+  workspaceId: string;
+  readWrite: boolean;
+  models: Models;
+  sharedFolders: EclipsesSharedFolders;
+}): WorkspaceMcpToolDefinition[] {
+  if (!ctx.readWrite) return [];
+  const { userId, workspaceId, models, sharedFolders } = ctx;
+  return [
+    {
+      name: 'brand_split_to_workspace',
+      title: 'Move Brand To Its Own Workspace',
+      description:
+        'Moves a top sidebar folder (a brand, e.g. "EclipSeBuxx") into a new workspace of its own, owned by the caller: same sidebar organization (sub-folders, pages, the sub-pages and pendência tickets they link, icons, properties, content), the files those pages use, the folder icon as the workspace logo, the brand employees (clock, agenda, ticket assignments) and their accounts as members. remove_from_source (default false) then moves those pages to the trash of this workspace and takes the folder, one sidebar divider next to it and the brand employees out of it. dry_run (default true) only reports what would be moved. Only the workspace owner.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          folder_id: {
+            type: 'string',
+            description:
+              'Id of the top sidebar folder (node_id in get_workspace_structure).',
+          },
+          name: {
+            type: 'string',
+            description:
+              'Name of the new workspace (default: the folder name).',
+          },
+          remove_from_source: { type: 'boolean' },
+          dry_run: { type: 'boolean' },
+        },
+        required: ['folder_id'],
+        additionalProperties: false,
+      },
+      execute: async args => {
+        try {
+          const owner = await models.workspaceUser.getOwner(workspaceId);
+          if (owner?.id !== userId) {
+            throw new Error('Only the workspace owner can move a brand');
+          }
+          const input = (args ?? {}) as {
+            folder_id?: string;
+            name?: string;
+            remove_from_source?: boolean;
+            dry_run?: boolean;
+          };
+          const report = await sharedFolders.splitFolder(
+            workspaceId,
+            String(input.folder_id ?? ''),
+            userId,
+            {
+              name: input.name,
+              dryRun: input.dry_run !== false,
+              removeFromSource: input.remove_from_source === true,
+            }
+          );
+          return { content: [{ type: 'text', text: JSON.stringify(report) }] };
+        } catch (error) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `brand_split_to_workspace failed: ${error instanceof Error ? error.message : 'unknown error'}`,
+              },
+            ],
+          };
+        }
+      },
+    },
+  ];
 }

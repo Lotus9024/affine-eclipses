@@ -11,6 +11,7 @@ import { WorkspaceBlobStorage } from '../../../core/storage';
 import { Models } from '../../../models';
 import { DocumentRetrievalService } from '../retrieval/document';
 import { buildBrandAccessTools, EclipsesBrandAccess } from './brand-access';
+import { buildBrandSplitTools, EclipsesSharedFolders } from './shared-folders';
 import { buildEclipsesTools } from './eclipses-tools';
 import { buildEclipsesAiTools } from './eclipses-tools-ai';
 import { buildEclipsesContentTools } from './eclipses-tools-content';
@@ -118,7 +119,8 @@ export class WorkspaceMcpProvider {
     private readonly blobs: WorkspaceBlobStorage,
     private readonly url: URLHelper,
     private readonly realtime: RealtimePublisher,
-    private readonly brandAccess: EclipsesBrandAccess
+    private readonly brandAccess: EclipsesBrandAccess,
+    private readonly sharedFolders: EclipsesSharedFolders
   ) {}
 
   async for(
@@ -510,7 +512,12 @@ export class WorkspaceMcpProvider {
       ...buildEclipsesContentTools(content),
       ...buildEclipsesPendenciasTools(pendencias),
       ...buildEclipsesAiTools(pendencias),
-      ...buildBrandAccessTools({ ...eclipses, brandAccess: this.brandAccess })
+      ...buildBrandAccessTools({ ...eclipses, brandAccess: this.brandAccess }),
+      ...buildBrandSplitTools({
+        ...eclipses,
+        models: this.models,
+        sharedFolders: this.sharedFolders,
+      })
     );
 
     // EclipSes: new ticket pages and AI profiles get their brand access soon
