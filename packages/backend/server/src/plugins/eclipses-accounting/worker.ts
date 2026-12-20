@@ -28,8 +28,8 @@ import { dpsId, signDps } from './nfse/dps';
 import type { NfseEnvironment } from './nfse/environment';
 import { parseNfseXml } from './nfse/nfse-xml';
 import {
-  type Company,
   lastDayOfMonth,
+  type NoteCompany,
   noteDescription,
   type Taker,
 } from './plan';
@@ -205,7 +205,7 @@ export class EclipsesAccountingWorker
     note: StoredNote
   ): Promise<'held' | 'conflict' | 'unavailable'> {
     const items = await this.store.noteItems(note.id);
-    const byCompany = new Map<Company, string[]>();
+    const byCompany = new Map<NoteCompany, string[]>();
     for (const item of items) {
       const list = byCompany.get(item.company) ?? [];
       list.push(item.itemId);
@@ -485,7 +485,7 @@ export class EclipsesAccountingWorker
     }
     const pdf = this.open(emitter, note.pdfEncrypted, noteAad(note.id, 'pdf'));
     const items = await this.store.noteItems(note.id);
-    const pending = new Map<Company, string[]>();
+    const pending = new Map<NoteCompany, string[]>();
     for (const item of items) {
       if (item.recorded) continue;
       const list = pending.get(item.company) ?? [];

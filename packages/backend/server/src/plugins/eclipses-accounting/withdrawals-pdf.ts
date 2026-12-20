@@ -1,6 +1,7 @@
-// EclipSes: PDF "Retiradas de sócio" do mês, com as retiradas das três empresas (MM, Pay e TradeS),
-// o total de cada empresa e o total geral. Os dados vêm da rota `transactions` de cada empresa com
-// `kind=PARTNER_WITHDRAWAL`; a retirada continua sendo feita e registrada no site de cada empresa.
+// EclipSes: PDF "Retiradas de sócio" do mês, com as retiradas das empresas (MM, Pay, TradeS e,
+// quando configurada, RoViolet), o total de cada empresa e o total geral. Os dados vêm da rota
+// `transactions` de cada empresa com `kind=PARTNER_WITHDRAWAL`; a retirada continua sendo feita e
+// registrada no site de cada empresa.
 import {
   PDFDocument,
   type PDFFont,
@@ -22,6 +23,7 @@ export const COMPANY_NAME: Record<Company, string> = {
   MM: 'EclipSe MM',
   PAY: 'EclipSePay',
   TRADES: 'EclipSe TradeS',
+  ROVIOLET: 'RoViolet',
 };
 
 const STATUS_LABEL: Record<EmitterTransaction['status'], string> = {

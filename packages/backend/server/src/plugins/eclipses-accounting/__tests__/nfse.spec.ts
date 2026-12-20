@@ -163,6 +163,7 @@ test('parâmetros fiscais: finNFSe só em homologação por padrão', t => {
     mmUrl: '',
     payUrl: '',
     tradesUrl: '',
+    rovioletUrl: '',
     nfseEnvironment: 'homologacao',
     providerCnpj: '66732459000198',
     municipalityCode: '3131307',

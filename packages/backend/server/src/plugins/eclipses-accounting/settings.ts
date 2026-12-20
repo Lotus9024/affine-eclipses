@@ -7,6 +7,7 @@ export interface AccountingConfig {
   mmUrl: string;
   payUrl: string;
   tradesUrl: string;
+  rovioletUrl: string;
   nfseEnvironment: string;
   providerCnpj: string;
   municipalityCode: string;
@@ -46,6 +47,7 @@ export interface AccountingSecrets {
   mmSecret: string;
   paySecret: string;
   tradesSecret: string;
+  rovioletSecret: string;
   certificatePem: string | null;
   certificatePassword: string | undefined;
   encryptionKey: string | undefined;
@@ -59,6 +61,8 @@ export function loadAccountingSecrets(
     mmSecret: source['MM_EMITTER_SECRET'] ?? '',
     paySecret: source['PAY_EMITTER_SECRET'] ?? '',
     tradesSecret: source['TRADES_EMITTER_SECRET'] ?? '',
+    // no app da RoViolet o mesmo segredo se chama VIOLET_EMITTER_SECRET
+    rovioletSecret: source['ROVIOLET_EMITTER_SECRET'] ?? '',
     certificatePem: certificate
       ? Buffer.from(certificate, 'base64').toString('utf8')
       : null,

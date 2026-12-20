@@ -12,8 +12,41 @@
 
 import type { NfseEnvironment } from './nfse/environment';
 
-export type Company = 'MM' | 'PAY' | 'TRADES';
-export const COMPANIES: readonly Company[] = ['MM', 'PAY', 'TRADES'];
+/** Empresas da contabilidade geral (saldos, transações e PDF de retiradas de sócio). */
+export type Company = 'MM' | 'PAY' | 'TRADES' | 'ROVIOLET';
+export const COMPANIES: readonly Company[] = [
+  'MM',
+  'PAY',
+  'TRADES',
+  'ROVIOLET',
+];
+
+/**
+ * Empresas que emitem NFS-e pelo AFFiNE. A RoViolet não emite: não tem `billable`, `claims`,
+ * `invoices` nem `dps-floors` e fica fora de todo o fluxo de notas.
+ */
+export type NoteCompany = Exclude<Company, 'ROVIOLET'>;
+export const NOTE_COMPANIES: readonly NoteCompany[] = ['MM', 'PAY', 'TRADES'];
+
+/**
+ * Empresas que recebem na conta AbacatePay compartilhada (a da EclipSePay LTDA). Só elas entram no
+ * "Caixa total", no saldo somado e na diferença "sem dono" (saldo real da conta − soma dos saldos
+ * delas), e por isso são obrigatórias: sem URL/segredo ou sem resposta, o total sai marcado como
+ * parcial e o PDF de retiradas não é gerado.
+ *
+ * Empresa fora desta lista (a RoViolet, até o dono confirmar em que conta ela recebe) aparece à
+ * parte, com o próprio caixa, e é opcional: sem URL/segredo fica desligada (não aparece nos saldos,
+ * nas transações nem no PDF, e não é erro). Configurada, vale a mesma regra das outras: se não
+ * responder, aparece o erro e o PDF não sai.
+ *
+ * Para a RoViolet passar a contar na conta compartilhada, basta acrescentar `'ROVIOLET'` aqui (com
+ * a URL e o segredo dela já cadastrados).
+ */
+export const ABACATE_SHARED_COMPANIES: readonly Company[] = [
+  'MM',
+  'PAY',
+  'TRADES',
+];
 
 export interface Taker {
   document: string;
@@ -122,7 +155,7 @@ export function groupedDescription(
 
 /** Item faturável de uma empresa (`GET /internal/emitter/v1/billable`), já com o tomador validado. */
 export interface BillableItem {
-  company: Company;
+  company: NoteCompany;
   itemId: string;
   occurredAt: string;
   feeCents: number;
@@ -133,7 +166,7 @@ export interface BillableItem {
 }
 
 export interface PlannedItem {
-  company: Company;
+  company: NoteCompany;
   itemId: string;
   feeCents: number;
   occurredAt: string;
@@ -146,8 +179,8 @@ export interface PlannedNote {
   serviceCode: string;
   amountCents: number;
   operations: number;
-  companyCents: Record<Company, number>;
-  companyOperations: Record<Company, number>;
+  companyCents: Record<NoteCompany, number>;
+  companyOperations: Record<NoteCompany, number>;
   /** Pessoas (`groupKey`) cujas taxas entram na nota. */
   groupKeys: string[];
   items: PlannedItem[];
@@ -164,11 +197,11 @@ export interface PlanPreview {
   items: number;
   /** Itens que já têm nota (na empresa ou num pedido deste emissor). */
   skippedInvoiced: number;
-  companyCents: Record<Company, number>;
-  companyItems: Record<Company, number>;
+  companyCents: Record<NoteCompany, number>;
+  companyItems: Record<NoteCompany, number>;
 }
 
-const zeroByCompany = (): Record<Company, number> => ({
+const zeroByCompany = (): Record<NoteCompany, number> => ({
   MM: 0,
   PAY: 0,
   TRADES: 0,
@@ -197,7 +230,7 @@ export function mergePreviews(...previews: PlanPreview[]): PlanPreview {
     total.clientsWithoutTaker += preview.clientsWithoutTaker;
     total.items += preview.items;
     total.skippedInvoiced += preview.skippedInvoiced;
-    for (const company of COMPANIES) {
+    for (const company of NOTE_COMPANIES) {
       total.companyCents[company] += preview.companyCents[company];
       total.companyItems[company] += preview.companyItems[company];
     }
@@ -218,8 +251,8 @@ export function planGrouped(
     groupKey: string;
     docs: Map<string, { name: string; count: number }>;
     kyc: Taker | null;
-    cents: Record<Company, number>;
-    operations: Record<Company, number>;
+    cents: Record<NoteCompany, number>;
+    operations: Record<NoteCompany, number>;
     items: PlannedItem[];
   }
   const people = new Map<string, Person>();
@@ -300,7 +333,7 @@ export function planGrouped(
     } else {
       peopleWithoutDocument += 1;
     }
-    for (const company of COMPANIES) {
+    for (const company of NOTE_COMPANIES) {
       target.companyCents[company] += item.cents[company];
       target.companyOperations[company] += item.operations[company];
       target.amountCents += item.cents[company];
@@ -320,7 +353,7 @@ export function planGrouped(
   preview.notes = notes.length;
   for (const note of notes) {
     preview.totalCents += note.amountCents;
-    for (const company of COMPANIES) {
+    for (const company of NOTE_COMPANIES) {
       preview.companyCents[company] += note.companyCents[company];
       preview.companyItems[company] += note.companyOperations[company];
     }
@@ -344,7 +377,7 @@ export function noteDescription(
   note: {
     operations: number;
     month: string;
-    companyOperations: Record<Company, number>;
+    companyOperations: Record<NoteCompany, number>;
   },
   settings: { serviceDescription: string; tradesServiceDescription: string }
 ): string {

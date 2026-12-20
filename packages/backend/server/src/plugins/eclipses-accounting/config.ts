@@ -31,6 +31,11 @@ defineModuleConfig('eclipsesAccounting', {
     default: '',
     env: 'ECLIPSES_TRADES_EMITTER_URL',
   },
+  rovioletUrl: {
+    desc: 'URL base da RoViolet para /internal/emitter/v1 (opcional: vazia, a RoViolet fica fora do painel)',
+    default: '',
+    env: 'ECLIPSES_ROVIOLET_EMITTER_URL',
+  },
   nfseEnvironment: {
     desc: 'Ambiente da NFS-e: homologacao ou producao',
     default: 'homologacao',
