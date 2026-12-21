@@ -642,11 +642,14 @@ export class EclipsesSharedFolders implements OnModuleInit {
     );
   }
 
-  private enqueue<T>(key: string, task: () => Promise<T>): Promise<T> {
+  private enqueue<T>(label: string, task: () => Promise<T>): Promise<T> {
+    // one sync at a time: links of the same folder write the same docs, and
+    // parallel passes fail on the doc locks ("Too many concurrent writings")
+    const key = 'all';
     const previous = this.chains.get(key) ?? Promise.resolve();
     const next = previous.catch(() => undefined).then(task);
     const tail = next.catch(error => {
-      this.logger.error(`Shared folder sync ${key} failed`, error as Error);
+      this.logger.error(`Shared folder sync ${label} failed`, error as Error);
     });
     this.chains.set(key, tail);
     void tail.finally(() => {
