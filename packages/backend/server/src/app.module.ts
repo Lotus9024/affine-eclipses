@@ -56,7 +56,6 @@ import { ModelsModule } from './models';
 import { CalendarModule } from './plugins/calendar';
 import { CaptchaModule } from './plugins/captcha';
 import { CopilotModule } from './plugins/copilot';
-import { EclipsesAccountingModule } from './plugins/eclipses-accounting';
 import { GCloudModule } from './plugins/gcloud';
 import { IndexerModule } from './plugins/indexer';
 import { LicenseModule } from './plugins/license';
@@ -204,8 +203,6 @@ export function buildAppModule(env: Env) {
       LicenseModule,
       PaymentModule,
       CopilotModule,
-      // EclipSes: contabilidade geral e emissor de NFS-e
-      EclipsesAccountingModule,
       CaptchaModule,
       OAuthModule,
       CalendarModule,

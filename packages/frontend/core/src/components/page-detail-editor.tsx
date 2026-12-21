@@ -40,7 +40,7 @@ export const PageDetailEditor = ({
   const doc = useService(DocService).doc;
   const docMeta = useLiveData(doc.meta$) as DocMetaWithHeaderImage | null;
   const pageWidth = useLiveData(doc.properties$.selector(p => p.pageWidth));
-  // EclipSes: boards (Pendências, Funcionários, an employee's page, Contabilidade) use the
+  // EclipSes: boards (Pendências, Funcionários, an employee's page) use the
   // whole width unless the page width was chosen by hand
   const eclipsesKind = useLiveData(
     doc.properties$.selector(p => p.eclipsesKind)
@@ -48,8 +48,7 @@ export const PageDetailEditor = ({
   const wideKind =
     eclipsesKind === 'pendencias' ||
     eclipsesKind === 'employees' ||
-    eclipsesKind === 'employee' ||
-    eclipsesKind === 'contabilidade';
+    eclipsesKind === 'employee';
 
   const isSharedMode = editor.isSharedMode;
   const editorSetting = useService(EditorSettingService).editorSetting;

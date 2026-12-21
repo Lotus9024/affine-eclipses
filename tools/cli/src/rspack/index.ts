@@ -545,14 +545,11 @@ export function createNodeTargetConfig(
     libraryType?: 'module' | 'commonjs2';
     bundleAllDependencies?: boolean;
     forceExternal?: string[];
-    /** npm deps bundled into the output even though they are not workspace deps */
-    bundleDependencies?: string[];
   } = {}
 ): Omit<RspackConfiguration, 'name'> & { name: string } {
   const dev = process.env.NODE_ENV === 'development';
   const useLegacyDecorator = options.decoratorVersion !== '2022-03';
   const forceExternal = options.forceExternal ?? [];
-  const bundleDependencies = options.bundleDependencies ?? [];
   return {
     name: entry,
     context: ProjectRoot.value,
@@ -579,13 +576,6 @@ export function createNodeTargetConfig(
         )
       ) {
         callback(null, true);
-      } else if (
-        data.request &&
-        bundleDependencies.some(
-          dep => data.request === dep || data.request.startsWith(`${dep}/`)
-        )
-      ) {
-        callback(null, false);
       } else if (
         data.request &&
         // import ... from 'module'
